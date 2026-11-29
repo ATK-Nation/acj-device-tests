@@ -70,11 +70,15 @@ provider.startFetchingMetadata(for: url) { metadata, error in
 
     // The card as Apple draws it: an LPLinkView in a real window, captured by the
     // window's own number (a layer-backed view does not draw into an offscreen copy).
+    // On a Mac the card sizes itself through Auto Layout (fittingSize), not UIKit's
+    // sizeThatFits: give it a width and let it pick its height.
     let view = LPLinkView(metadata: metadata)
     let width: CGFloat = 360
-    var size = view.sizeThatFits(NSSize(width: width, height: 2000))
-    if size.height < 40 { size = NSSize(width: width, height: 300) }
-    let frame = NSRect(x: 0, y: 0, width: width, height: size.height)
+    view.frame = NSRect(x: 0, y: 0, width: width, height: 300)
+    view.layoutSubtreeIfNeeded()
+    var height = view.fittingSize.height
+    if height < 40 || height > 2000 { height = 300 }
+    let frame = NSRect(x: 0, y: 0, width: width, height: height)
     view.frame = frame
     let window = NSWindow(contentRect: frame.offsetBy(dx: 120, dy: 120), styleMask: [.borderless], backing: .buffered, defer: false)
     window.backgroundColor = .white
