@@ -1,29 +1,28 @@
 // APPLE LINK PREVIEWS ON A REAL MAC (Andy, 2026-11-29: "do it so that it can run on
-// Mac by itself"). Shows what Apple's apps show when one of our links is pasted:
+// Mac by itself"). Shows what Apple shows when one of our links is pasted.
 //
-//   1. Apple's own preview system (LinkPresentation, the one iMessage uses):
-//      preview.swift draws each link's card and saves it, with the picture Apple got.
-//   2. Then each Apple app ONCE, in order: Notes, Freeform. Notes gets the FIRST link
-//      alone (a lone pasted link is what Notes turns into a card; two together stay
-//      plain text), Freeform gets all of them, on one board. One
-//      screenshot is taken, and the run moves on. An app that does not work on the
-//      first try is SKIPPED with its reason, never tried again (Andy: "skips it if
-//      it doesn't just work, you know, on the first try").
-//      Mail and Messages were tried once on 2026-11-29 (run 46256098926) and cannot
-//      work there: both stop at "add an account" first, and GitHub's Mac has none.
-//      They are listed as skipped, not run.
+// It asks Apple's own preview system (LinkPresentation: what iMessage, Notes, Mail,
+// Reminders and Freeform all use to build a link card) for each link: preview.swift
+// draws the card exactly as Apple does and saves it, with the title and the picture
+// Apple got from our page.
+//
+// THE APPS THEMSELVES WERE EACH TRIED ONCE (Andy: "skips it if it doesn't just work,
+// you know, on the first try") on 2026-11-29 and are skipped, with the reason, in
+// every report (APPS_TRIED below). On GitHub's brand-new Mac none shows a card by
+// itself: no account, iCloud boxes only a person can close, and a link pasted into
+// Notes stays plain text. Apple's system underneath them does work, and that is what
+// this draws.
 //
 // Runs on GitHub's free Mac in the public repo (docs/team-memory/link-preview-test.md):
 //   node scripts/device-tests/publish.mjs --run previews [-f urls=<a>,<b>]
 // Pictures land in link-preview-output/, the results on the run's summary page.
-// Exit 2 = COULD NOT CHECK (Apple's preview system itself did not run), with the cause.
+// Exit 2 = COULD NOT CHECK (Apple's preview system drew no card), with the cause.
 import { execFile } from "node:child_process";
-import { appendFileSync, existsSync, mkdirSync } from "node:fs";
+import { appendFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { promisify } from "node:util";
 
 const run = promisify(execFile);
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const OUT = "link-preview-output";
 mkdirSync(OUT, { recursive: true });
 const HERE = "scripts/link-preview";
@@ -74,52 +73,16 @@ if (cards === 0) {
   finish(2);
 }
 
-// ── 2. Each Apple app, once ───────────────────────────────────────────────────
-say("\n## Pasted into Apple apps (one try each)\n");
-const osa = (script) => run("osascript", ["-e", script], { timeout: 30_000 });
-const copy = (text) => run("bash", ["-c", `printf %s "$1" | pbcopy`, "_", text]);
-
-const keys = (k, mods = "command down") => osa(`tell application "System Events" to keystroke "${k}" using {${mods}}`);
-const APPS = [
-  // [name, what to do once it is open]
-  ["Notes", async () => { await copy(LINKS[0]); await keys("n"); await sleep(1500); await keys("v"); }],
-  ["Freeform", async () => { await copy(LINKS.join("\n")); await keys("n"); await sleep(2500); await keys("v"); }],
+// ── 2. The apps: each tried once on 2026-11-29, none can work here ─────────────
+const APPS_TRIED = [
+  ["Messages", "needs a signed-in Apple account, and GitHub's Mac has none"],
+  ["Mail", "needs an email account first, and GitHub's Mac has none"],
+  ["Reminders", "its first-launch iCloud box stays open until a person closes it"],
+  ["Notes", "a pasted link stays plain text there, no card (run 46257346764)"],
+  ["Freeform", "it makes the card's frame, but the picture never loads there (run 46257346764)"],
 ];
-const NEVER = [
-  ["Reminders", "on a brand-new Mac its iCloud box stays open until a person closes it (tried, 2026-11-29)"],
-  ["Mail", "needs an email account first, and GitHub's Mac has none (tried once, 2026-11-29)"],
-  ["Messages", "needs a signed-in Apple account, and GitHub's Mac has none (tried once, 2026-11-29)"],
-];
-// The apps are NOT asked whether the paste landed: asking Notes or Reminders anything
-// pops macOS's "wants access to control" box, which only a person can approve, and it
-// then covers the next screenshot (run 46256695855). The screenshot is the result.
-for (const [app, act] of APPS) {
-  const shot = join(OUT, `app-${app.toLowerCase()}.png`);
-  try {
-    await run("open", ["-a", app], { timeout: 30_000 });
-    await sleep(6000);
-    await osa(`tell application "${app}" to activate`);
-    await sleep(1500);
-    // A brand-new Mac shows each app's first-launch screens once: "Welcome to ..." with
-    // Continue (Return), then an iCloud box whose Escape is "Not now". One of each.
-    await osa('tell application "System Events" to key code 36').catch(() => {});
-    await sleep(2500);
-    await osa('tell application "System Events" to key code 53').catch(() => {});
-    await sleep(1500);
-    await act();
-    // Time for the app to fetch the links and draw its cards.
-    await sleep(12000);
-    await run("screencapture", ["-x", shot], { timeout: 20_000 });
-    say(`- PASTED ${app}: the screenshot is the result: ${shot}`);
-  } catch (e) {
-    if (!existsSync(shot)) await run("screencapture", ["-x", shot], { timeout: 20_000 }).catch(() => {});
-    say(`- SKIPPED ${app}: ${String(e.stderr || e.message).split("\n")[0].slice(0, 200)}${existsSync(shot) ? ` (what the screen showed: ${shot})` : ""}`);
-  }
-  await osa(`tell application "${app}" to quit saving no`).catch(() => {});
-  await sleep(1000);
-}
-
-for (const [app, why] of NEVER) say(`- SKIPPED ${app}: ${why}`);
+say("\n## Apple apps (each tried once on 2026-11-29; they use the system above)\n");
+for (const [app, why] of APPS_TRIED) say(`- SKIPPED ${app}: ${why}`);
 
 finish(0);
 

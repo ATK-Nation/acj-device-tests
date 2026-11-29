@@ -1,6 +1,5 @@
 # Shows what Apple shows when one of our links is pasted: Apple's own link-preview
-# system (what iMessage uses), then Notes, Freeform, Reminders, Mail and Messages,
-# one try each. This file is a copy: its home is scripts/device-tests/workflows/ in
+# system (LinkPresentation, what iMessage, Notes and Mail use) draws each card. This file is a copy: its home is scripts/device-tests/workflows/ in
 # the main repo (docs/team-memory/link-preview-test.md). Start it from the main repo:
 #   node scripts/device-tests/publish.mjs --run previews [-f urls=<a>,<b>]
 #
@@ -24,7 +23,7 @@ permissions:
 jobs:
   previews:
     runs-on: macos-15
-    timeout-minutes: 20
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
