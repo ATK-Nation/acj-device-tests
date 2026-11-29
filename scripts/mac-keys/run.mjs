@@ -52,7 +52,18 @@ const couldNotCheck = (cause) => {
 if (process.platform !== "darwin") couldNotCheck(`this needs a Mac, and this is ${process.platform}`);
 
 const source = stripTypeScriptTypes(readFileSync("src/lib/message-keys.ts", "utf8"));
+// THE ORANGE PROBE (Andy, 2026-11-28): the site's orange goes by the screen
+// (docs/brand-mark.md "The orange goes by the screen"): terracotta on a normal
+// screen, Bold Orange on a wide-colour one. These are the same values and the
+// same media query as globals.css. The swatch shows which one this Mac's Safari
+// picks, and the run reports it with a screenshot. It never fails the run.
+const ORANGE_CSS = `:root { --primary: #d97757; --btn-raised: #e8774f; }
+@media (color-gamut: p3) { :root { --primary: #fd6326; --btn-raised: #fd6326; } }
+#swatch { display: inline-block; margin: 12px 0; padding: 14px 28px; border-radius: 9999px;
+  background: var(--btn-raised); color: #1e1c1a; font: 600 20px -apple-system, sans-serif; }`;
 const PAGE = `<!doctype html><meta charset="utf-8"><title>Mac keys</title>
+<style>${ORANGE_CSS}</style>
+<div id="swatch">Post a Job</div>
 <textarea id="box" rows="4" cols="40"></textarea>
 <script type="module">
 ${source}
@@ -74,7 +85,12 @@ window.addEventListener("keydown", (e) => {
     reset();
   }, 200);
 }, true);
-send("/ready", { mac: isMacKeyboard(), userAgent: navigator.userAgent });
+send("/ready", {
+  mac: isMacKeyboard(),
+  userAgent: navigator.userAgent,
+  wideColour: matchMedia("(color-gamut: p3)").matches,
+  orange: getComputedStyle(document.getElementById("swatch")).backgroundColor,
+});
 </script>`;
 
 let ready = null;
@@ -126,6 +142,13 @@ mkdirSync(OUT, { recursive: true });
 if (!(await openPage())) couldNotCheck("Safari never opened the test page in 60 seconds");
 if (!ready.mac) couldNotCheck(`the page does not think this is a Mac: ${ready.userAgent}`);
 
+await picture("orange-probe");
+const display = await run("system_profiler", ["SPDisplaysDataType"]).then(
+  (r) => r.stdout.split("\n").map((l) => l.trim()).filter((l) => /^(Display Type|Resolution|Color|Main Display|Online|[A-Za-z0-9 ]+Display:)/i.test(l)).join("; "),
+  (err) => `could not read: ${String(err.message).slice(0, 120)}`,
+);
+const ORANGES = { "rgb(253, 99, 38)": "Bold Orange (#fd6326), the iPhone one", "rgb(232, 119, 79)": "the original orange (#e8774f), the laptop one" };
+const orangeLine = `Orange probe: this Mac's screen ${ready.wideColour ? "IS" : "is NOT"} wide-colour to Safari, so the site's buttons here are ${ORANGES[ready.orange] ?? ready.orange}. Screen: ${display || "not listed"}. Picture: orange-probe.png.`;
 const { stdout: safari } = await run("defaults", ["read", "/Applications/Safari.app/Contents/Info", "CFBundleShortVersionString"]);
 
 const rows = [];
@@ -167,8 +190,10 @@ const report = [
   "| Key | Result |",
   "|---|---|",
   ...rows.map((r) => `| ${r.label} | ${r.problems.length ? `FAILED: ${r.problems.join("; ")}` : "passed"} |`),
+  "",
+  orangeLine,
 ].join("\n");
 console.log(report);
-writeFileSync(`${OUT}/results.json`, JSON.stringify({ safari: safari.trim(), userAgent: ready.userAgent, rows }, null, 2));
+writeFileSync(`${OUT}/results.json`, JSON.stringify({ safari: safari.trim(), userAgent: ready.userAgent, wideColour: ready.wideColour, orange: ready.orange, display, rows }, null, 2));
 if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${report}\n`);
 process.exit(failed.length ? 1 : 0);
