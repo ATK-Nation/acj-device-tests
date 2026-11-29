@@ -3,11 +3,14 @@
 //
 //   1. Apple's own preview system (LinkPresentation, the one iMessage uses):
 //      preview.swift draws each link's card and saves it, with the picture Apple got.
-//   2. Then each Apple app ONCE, in order: Notes, Freeform, Reminders, Mail,
-//      Messages. All the links are pasted into ONE new note / board / item, one
+//   2. Then each Apple app ONCE, in order: Notes, Freeform, Reminders. All the
+//      links are pasted into ONE new note / board / item, one
 //      screenshot is taken, and the run moves on. An app that does not work on the
 //      first try is SKIPPED with its reason, never tried again (Andy: "skips it if
 //      it doesn't just work, you know, on the first try").
+//      Mail and Messages were tried once on 2026-11-29 (run 46256098926) and cannot
+//      work there: both stop at "add an account" first, and GitHub's Mac has none.
+//      They are listed as skipped, not run.
 //
 // Runs on GitHub's free Mac in the public repo (docs/team-memory/link-preview-test.md):
 //   node scripts/device-tests/publish.mjs --run previews [-f urls=<a>,<b>]
@@ -82,9 +85,23 @@ const APPS = [
   ["Notes", async () => { await keys("n"); await sleep(1500); await keys("v"); }],
   ["Freeform", async () => { await keys("n"); await sleep(2500); await keys("v"); }],
   ["Reminders", async () => { await keys("n"); await sleep(1500); await keys("v"); }],
-  ["Mail", async () => { await keys("n"); await sleep(2500); await keys("v"); }],
-  ["Messages", async () => { await keys("n"); await sleep(2000); await osa('tell application "System Events" to key code 48'); await sleep(500); await keys("v"); }],
 ];
+const NEVER = [
+  ["Mail", "needs an email account first, and GitHub's Mac has none (tried once, 2026-11-29)"],
+  ["Messages", "needs a signed-in Apple account, and GitHub's Mac has none (tried once, 2026-11-29)"],
+];
+// A box still open in front of the app (an iCloud or account prompt) means the paste
+// never reached it: that is a skip, not a result.
+const boxesOpen = async (app) => {
+  try {
+    const { stdout } = await osa(`tell application "System Events" to tell process "${app}" to count sheets of every window`);
+    const sheets = stdout.split(",").reduce((n, x) => n + (Number(x.trim()) || 0), 0);
+    const { stdout: dialogs } = await osa(`tell application "System Events" to tell process "${app}" to count (every window whose subrole is "AXDialog" or subrole is "AXSystemDialog")`);
+    return sheets + (Number(dialogs.trim()) || 0);
+  } catch {
+    return 0;
+  }
+};
 for (const [app, act] of APPS) {
   const shot = join(OUT, `app-${app.toLowerCase()}.png`);
   try {
@@ -92,14 +109,17 @@ for (const [app, act] of APPS) {
     await sleep(6000);
     await osa(`tell application "${app}" to activate`);
     await sleep(1500);
-    // A first-launch welcome sheet: one Return to get past it, never more.
-    await osa('tell application "System Events" to key code 36').catch(() => {});
+    // A first-launch box ("Turn On iCloud", "Enable iCloud Syncing?"): Escape, which is
+    // its "Not now" / Cancel. Return would press its main button (open Settings).
+    await osa('tell application "System Events" to key code 53').catch(() => {});
     await sleep(1500);
     await act();
     // Time for the app to fetch the links and draw its cards.
     await sleep(12000);
     await run("screencapture", ["-x", shot], { timeout: 20_000 });
-    say(`- DONE ${app}: pasted ${LINKS.length} link(s); look at ${shot}`);
+    const open = await boxesOpen(app);
+    if (open) say(`- SKIPPED ${app}: a box stayed open over it, so the paste did not land (what the screen showed: ${shot})`);
+    else say(`- DONE ${app}: pasted ${LINKS.length} link(s); look at ${shot}`);
   } catch (e) {
     if (!existsSync(shot)) await run("screencapture", ["-x", shot], { timeout: 20_000 }).catch(() => {});
     say(`- SKIPPED ${app}: ${String(e.stderr || e.message).split("\n")[0].slice(0, 200)}${existsSync(shot) ? ` (what the screen showed: ${shot})` : ""}`);
@@ -107,6 +127,8 @@ for (const [app, act] of APPS) {
   await osa(`tell application "${app}" to quit saving no`).catch(() => {});
   await sleep(1000);
 }
+
+for (const [app, why] of NEVER) say(`- SKIPPED ${app}: ${why}`);
 
 finish(0);
 
