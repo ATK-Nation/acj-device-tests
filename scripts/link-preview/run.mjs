@@ -90,16 +90,21 @@ const NEVER = [
   ["Mail", "needs an email account first, and GitHub's Mac has none (tried once, 2026-11-29)"],
   ["Messages", "needs a signed-in Apple account, and GitHub's Mac has none (tried once, 2026-11-29)"],
 ];
-// A box still open in front of the app (an iCloud or account prompt) means the paste
-// never reached it: that is a skip, not a result.
-const boxesOpen = async (app) => {
+// Did the paste land? Ask the app itself where it can say (Notes and Reminders have
+// a scripting dictionary); a box over the app means it did not. Freeform cannot be
+// asked: its screenshot is the result. (Counting "sheets" guessed wrong both ways on
+// 2026-11-29, run 46256454173: it passed a Welcome screen and failed a real card.)
+const LANDED = {
+  Notes: `tell application "Notes" to count (notes whose body contains "aicodejobs.com")`,
+  Reminders: `tell application "Reminders" to count (reminders whose name contains "aicodejobs.com" or body contains "aicodejobs.com")`,
+};
+const landed = async (app) => {
+  if (!LANDED[app]) return null;
   try {
-    const { stdout } = await osa(`tell application "System Events" to tell process "${app}" to count sheets of every window`);
-    const sheets = stdout.split(",").reduce((n, x) => n + (Number(x.trim()) || 0), 0);
-    const { stdout: dialogs } = await osa(`tell application "System Events" to tell process "${app}" to count (every window whose subrole is "AXDialog" or subrole is "AXSystemDialog")`);
-    return sheets + (Number(dialogs.trim()) || 0);
+    const { stdout } = await osa(LANDED[app]);
+    return Number(stdout.trim()) > 0;
   } catch {
-    return 0;
+    return false;
   }
 };
 for (const [app, act] of APPS) {
@@ -109,17 +114,19 @@ for (const [app, act] of APPS) {
     await sleep(6000);
     await osa(`tell application "${app}" to activate`);
     await sleep(1500);
-    // A first-launch box ("Turn On iCloud", "Enable iCloud Syncing?"): Escape, which is
-    // its "Not now" / Cancel. Return would press its main button (open Settings).
+    // A brand-new Mac shows each app's first-launch screens once: "Welcome to ..." with
+    // Continue (Return), then an iCloud box whose Escape is "Not now". One of each.
+    await osa('tell application "System Events" to key code 36').catch(() => {});
+    await sleep(2500);
     await osa('tell application "System Events" to key code 53').catch(() => {});
     await sleep(1500);
     await act();
     // Time for the app to fetch the links and draw its cards.
     await sleep(12000);
     await run("screencapture", ["-x", shot], { timeout: 20_000 });
-    const open = await boxesOpen(app);
-    if (open) say(`- SKIPPED ${app}: a box stayed open over it, so the paste did not land (what the screen showed: ${shot})`);
-    else say(`- DONE ${app}: pasted ${LINKS.length} link(s); look at ${shot}`);
+    const ok = await landed(app);
+    if (ok === false) say(`- SKIPPED ${app}: the link did not land in it on the first try (what the screen showed: ${shot})`);
+    else say(`- DONE ${app}: pasted ${LINKS.length} link(s)${ok === null ? " (it cannot be asked, so the screenshot is the result)" : ""}; look at ${shot}`);
   } catch (e) {
     if (!existsSync(shot)) await run("screencapture", ["-x", shot], { timeout: 20_000 }).catch(() => {});
     say(`- SKIPPED ${app}: ${String(e.stderr || e.message).split("\n")[0].slice(0, 200)}${existsSync(shot) ? ` (what the screen showed: ${shot})` : ""}`);
