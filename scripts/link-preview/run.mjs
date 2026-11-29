@@ -3,8 +3,9 @@
 //
 //   1. Apple's own preview system (LinkPresentation, the one iMessage uses):
 //      preview.swift draws each link's card and saves it, with the picture Apple got.
-//   2. Then each Apple app ONCE, in order: Notes, Freeform, Reminders. All the
-//      links are pasted into ONE new note / board / item, one
+//   2. Then each Apple app ONCE, in order: Notes, Freeform. Notes gets the FIRST link
+//      alone (a lone pasted link is what Notes turns into a card; two together stay
+//      plain text), Freeform gets all of them, on one board. One
 //      screenshot is taken, and the run moves on. An app that does not work on the
 //      first try is SKIPPED with its reason, never tried again (Andy: "skips it if
 //      it doesn't just work, you know, on the first try").
@@ -76,37 +77,22 @@ if (cards === 0) {
 // ── 2. Each Apple app, once ───────────────────────────────────────────────────
 say("\n## Pasted into Apple apps (one try each)\n");
 const osa = (script) => run("osascript", ["-e", script], { timeout: 30_000 });
-const clip = LINKS.join("\n");
-await run("bash", ["-c", `printf %s "$1" | pbcopy`, "_", clip]);
+const copy = (text) => run("bash", ["-c", `printf %s "$1" | pbcopy`, "_", text]);
 
 const keys = (k, mods = "command down") => osa(`tell application "System Events" to keystroke "${k}" using {${mods}}`);
 const APPS = [
   // [name, what to do once it is open]
-  ["Notes", async () => { await keys("n"); await sleep(1500); await keys("v"); }],
-  ["Freeform", async () => { await keys("n"); await sleep(2500); await keys("v"); }],
-  ["Reminders", async () => { await keys("n"); await sleep(1500); await keys("v"); }],
+  ["Notes", async () => { await copy(LINKS[0]); await keys("n"); await sleep(1500); await keys("v"); }],
+  ["Freeform", async () => { await copy(LINKS.join("\n")); await keys("n"); await sleep(2500); await keys("v"); }],
 ];
 const NEVER = [
+  ["Reminders", "on a brand-new Mac its iCloud box stays open until a person closes it (tried, 2026-11-29)"],
   ["Mail", "needs an email account first, and GitHub's Mac has none (tried once, 2026-11-29)"],
   ["Messages", "needs a signed-in Apple account, and GitHub's Mac has none (tried once, 2026-11-29)"],
 ];
-// Did the paste land? Ask the app itself where it can say (Notes and Reminders have
-// a scripting dictionary); a box over the app means it did not. Freeform cannot be
-// asked: its screenshot is the result. (Counting "sheets" guessed wrong both ways on
-// 2026-11-29, run 46256454173: it passed a Welcome screen and failed a real card.)
-const LANDED = {
-  Notes: `tell application "Notes" to count (notes whose body contains "aicodejobs.com")`,
-  Reminders: `tell application "Reminders" to count (reminders whose name contains "aicodejobs.com" or body contains "aicodejobs.com")`,
-};
-const landed = async (app) => {
-  if (!LANDED[app]) return null;
-  try {
-    const { stdout } = await osa(LANDED[app]);
-    return Number(stdout.trim()) > 0;
-  } catch {
-    return false;
-  }
-};
+// The apps are NOT asked whether the paste landed: asking Notes or Reminders anything
+// pops macOS's "wants access to control" box, which only a person can approve, and it
+// then covers the next screenshot (run 46256695855). The screenshot is the result.
 for (const [app, act] of APPS) {
   const shot = join(OUT, `app-${app.toLowerCase()}.png`);
   try {
@@ -124,9 +110,7 @@ for (const [app, act] of APPS) {
     // Time for the app to fetch the links and draw its cards.
     await sleep(12000);
     await run("screencapture", ["-x", shot], { timeout: 20_000 });
-    const ok = await landed(app);
-    if (ok === false) say(`- SKIPPED ${app}: the link did not land in it on the first try (what the screen showed: ${shot})`);
-    else say(`- DONE ${app}: pasted ${LINKS.length} link(s)${ok === null ? " (it cannot be asked, so the screenshot is the result)" : ""}; look at ${shot}`);
+    say(`- PASTED ${app}: the screenshot is the result: ${shot}`);
   } catch (e) {
     if (!existsSync(shot)) await run("screencapture", ["-x", shot], { timeout: 20_000 }).catch(() => {});
     say(`- SKIPPED ${app}: ${String(e.stderr || e.message).split("\n")[0].slice(0, 200)}${existsSync(shot) ? ` (what the screen showed: ${shot})` : ""}`);
