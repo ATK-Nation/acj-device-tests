@@ -29,6 +29,8 @@ func finish() {
   if let data = try? JSONSerialization.data(withJSONObject: result), let line = String(data: data, encoding: .utf8) {
     print(line)
   }
+  // exit() does not empty the output buffer: without this the line never reaches run.mjs.
+  fflush(stdout)
   done = true
 }
 
