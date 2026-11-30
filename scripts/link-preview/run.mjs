@@ -8,10 +8,10 @@
 //
 // THE APPS THEMSELVES WERE EACH TRIED ONCE (Andy: "skips it if it doesn't just work,
 // you know, on the first try") on 2026-11-29 and are skipped, with the reason, in
-// every report (APPS_TRIED below). On GitHub's brand-new Mac none shows a card by
-// itself: no account, iCloud boxes only a person can close, and a link pasted into
-// Notes stays plain text. Apple's system underneath them does work, and that is what
-// this draws.
+// every report (APPS_TRIED below): no account, iCloud boxes only a person can close,
+// and a link pasted into Notes stays plain text. FREEFORM made the card, only its
+// picture had not loaded yet (Andy, 2026-11-29: "Freeform works for it, but then
+// everything just hasn't loaded yet"), so Freeform runs: once, with a long wait.
 //
 // Runs on GitHub's free Mac in the public repo (docs/team-memory/link-preview-test.md):
 //   node scripts/device-tests/publish.mjs --run previews [-f urls=<a>,<b>]
@@ -79,10 +79,34 @@ const APPS_TRIED = [
   ["Mail", "needs an email account first, and GitHub's Mac has none"],
   ["Reminders", "its first-launch iCloud box stays open until a person closes it"],
   ["Notes", "a pasted link stays plain text there, no card (run 46257346764)"],
-  ["Freeform", "it makes the card's frame, but the picture never loads there (run 46257346764)"],
 ];
 say("\n## Apple apps (each tried once on 2026-11-29; they use the system above)\n");
 for (const [app, why] of APPS_TRIED) say(`- SKIPPED ${app}: ${why}`);
+
+// Freeform: one try. All the links on one new board, then a long wait so the cards can
+// fetch their pictures (12 seconds was not enough, run 46257346764), then a screenshot.
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const osa = (script) => run("osascript", ["-e", script], { timeout: 30_000 });
+const keys = (k) => osa(`tell application "System Events" to keystroke "${k}" using {command down}`);
+const shot = join(OUT, "app-freeform.png");
+try {
+  await run("bash", ["-c", `printf %s "$1" | pbcopy`, "_", LINKS.join("\n")]);
+  await run("open", ["-a", "Freeform"], { timeout: 30_000 });
+  await sleep(6000);
+  await osa('tell application "Freeform" to activate');
+  await sleep(1500);
+  // A first-launch box: Escape is its "Not now".
+  await osa('tell application "System Events" to key code 53').catch(() => {});
+  await sleep(1500);
+  await keys("n");
+  await sleep(2500);
+  await keys("v");
+  await sleep(45000);
+  await run("screencapture", ["-x", shot], { timeout: 20_000 });
+  say(`- PASTED Freeform: ${LINKS.length} link(s) on one board, 45 seconds to load; the screenshot is the result: ${shot}`);
+} catch (e) {
+  say(`- SKIPPED Freeform: ${String(e.stderr || e.message).split("\n")[0].slice(0, 200)}`);
+}
 
 finish(0);
 
