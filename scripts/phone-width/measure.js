@@ -2,14 +2,15 @@
 // into a browser console, sent through a browser tool, or evaluated by
 // scripts/check-phone-width.mjs. Rules: docs/phone-width.md.
 //
-// Returns { width, pageWidth, sideways, wrapped, pillWraps, clipped, smallTaps, smallFields, stretched }.
+// Returns { width, pageWidth, sideways, wrapped, pillWraps, clipped, smallTaps, smallFields, stretched,
+//           nameFlush, contrastFail, lowContrast, sizeMismatch }.
 // Measure at a real phone width (about 390px). A page measured while skeletons
 // are still showing measures the skeleton, so wait for content first.
 (() => {
   // The phone width asked for. A phone browser widens its own viewport to fit
   // a page that is too wide, so innerWidth alone would hide exactly that bug.
   const W = window.__PHONE_WIDTH || window.innerWidth;
-  const out = { url: location.pathname, width: W, pageWidth: Math.max(document.documentElement.scrollWidth, window.innerWidth), sideways: [], wrapped: [], pillWraps: [], clipped: [], smallTaps: [], smallFields: [], stretched: [] };
+  const out = { url: location.pathname, width: W, pageWidth: Math.max(document.documentElement.scrollWidth, window.innerWidth), sideways: [], wrapped: [], pillWraps: [], clipped: [], smallTaps: [], smallFields: [], stretched: [], nameFlush: [], contrastFail: [], lowContrast: [], sizeMismatch: [] };
   const shown = (el) => {
     const s = getComputedStyle(el);
     if (s.display === "none" || s.visibility === "hidden" || +s.opacity === 0) return false;
@@ -130,7 +131,20 @@
     // A stretched link (after:inset-0) makes its whole card the tap target.
     if (typeof el.className === "string" && el.className.includes("after:inset-0")) continue;
     const r = el.getBoundingClientRect();
-    if (r.width < 24 || r.height < 24) out.smallTaps.push(`${label(el)} ${Math.round(r.width)}x${Math.round(r.height)}`);
+    // The place you press can be bigger than what is drawn: `hit` and
+    // `after:-inset-2` add an invisible ring (an ::after laid over the button).
+    // Count that ring, scaled like the button (a card drawn at 75% zoom), or a
+    // 24px button with a 40px ring reads as too small (false alarm on the job
+    // cards' Save, 2026-12-04).
+    let w = r.width, h = r.height;
+    const a = getComputedStyle(el, "::after");
+    if (a.content !== "none" && a.position === "absolute" && el.offsetWidth) {
+      const k = r.width / el.offsetWidth;
+      const px = (v) => parseFloat(v) || 0;
+      w = Math.max(w, (el.offsetWidth - px(a.left) - px(a.right)) * k);
+      h = Math.max(h, (el.offsetHeight - px(a.top) - px(a.bottom)) * k);
+    }
+    if (w < 24 || h < 24) out.smallTaps.push(`${label(el)} ${Math.round(w)}x${Math.round(h)}`);
   }
 
   // 5. Fields under 16px: iPhone zooms the page when one is tapped.
@@ -148,6 +162,171 @@
     if (Math.abs(r.width / r.height - want) / want > 0.06) out.stretched.push(`${label(el)} ${Math.round(r.width)}x${Math.round(r.height)}`);
   }
 
-  for (const k of ["sideways", "wrapped", "pillWraps", "clipped", "smallTaps", "smallFields", "stretched"]) out[k] = [...new Set(out[k])].slice(0, 25);
+  // A short CSS-ish path for a report line: up to 3 levels, tag#id.class.class.
+  const cssPath = (el) => {
+    const parts = [];
+    for (let p = el; p && p !== document.body && parts.length < 3; p = p.parentElement) {
+      const c = typeof p.className === "string" ? p.className.split(/\s+/).filter(Boolean).slice(0, 2).join(".") : "";
+      parts.unshift(`${p.tagName.toLowerCase()}${p.id ? "#" + p.id : ""}${c ? "." + c : ""}`);
+    }
+    return parts.join(" > ");
+  };
+  const textRect = (n) => {
+    const range = document.createRange();
+    range.selectNodeContents(n);
+    return range.getBoundingClientRect();
+  };
+  const visibleTextNodes = () => {
+    const nodes = [];
+    const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    for (let n; (n = walk.nextNode()); ) {
+      const host = n.parentElement;
+      if (!n.textContent.trim() || !host || host.closest(".sr-only, script, style, noscript, template, select, option, [aria-hidden=true]") || !shown(host)) continue;
+      const r = textRect(n);
+      if (r.width > 1 && r.height > 1) nodes.push({ n, host, r });
+    }
+    return nodes;
+  };
+  const texts = visibleTextNodes();
+
+  // 7. A NAME FLUSH ON ITS BOX (Andy, 2026-11-21 and 2026-12-04,
+  // .claude/rules/design.md "Every name or title over a box starts 5 further
+  // in than the box"). The name's TEXT (not its padded element) must start at
+  // least 3px right of the box's left edge. Centred names (the activity grid's
+  // dates), names beside their box and boxes with no name above are skipped.
+  for (const box of document.querySelectorAll('input:not([type=checkbox],[type=radio],[type=hidden],[type=file],[type=range],[type=color],[type=submit],[type=button],[type=reset],[type=image]), textarea, select, [role=combobox]')) {
+    if (!shown(box) || box.closest(".sr-only")) continue;
+    const br = box.getBoundingClientRect();
+    let best = null;
+    for (const t of texts) {
+      if (box.contains(t.host) || t.host.closest("button, a, [role=button]")) continue;
+      const gap = br.top - t.r.bottom;
+      if (gap < -2 || gap > 12 || t.r.right <= br.left || t.r.left >= br.right) continue;
+      if (!best || t.r.bottom > best.r.bottom + 1 || (Math.abs(t.r.bottom - best.r.bottom) <= 1 && t.r.left < best.r.left)) best = t;
+    }
+    if (!best) continue;
+    const name = best.n.textContent.trim().replace(/\s+/g, " ");
+    if (name.length > 60 || getComputedStyle(best.host).textAlign === "center") continue;
+    const offset = best.r.left - br.left;
+    if (offset < 3) out.nameFlush.push(`"${name.slice(0, 40)}" starts ${Math.round(offset * 10) / 10}px in on ${cssPath(box)}`);
+  }
+
+  // 8. LOW CONTRAST TEXT (WCAG). Colours go through a 1px canvas, so the
+  // oklab()/oklch()/color() strings Tailwind v4 computes come out as sRGB.
+  // FAIL under 3:1 for any text; WARN under 4.5:1 for text that is not large
+  // (under 24px, or under 18.66px when bold). Text over a background image, a
+  // gradient, a picture or a video could not be checked, so it is skipped.
+  const px = document.createElement("canvas");
+  px.width = px.height = 1;
+  const pctx = px.getContext("2d", { willReadFrequently: true });
+  const colorCache = new Map();
+  const rgba = (str) => {
+    if (colorCache.has(str)) return colorCache.get(str);
+    pctx.clearRect(0, 0, 1, 1);
+    pctx.fillStyle = "rgba(0,0,0,0)";
+    pctx.fillStyle = str;
+    pctx.fillRect(0, 0, 1, 1);
+    const [r, g, b, a] = pctx.getImageData(0, 0, 1, 1).data;
+    const c = [r, g, b, a / 255];
+    colorCache.set(str, c);
+    return c;
+  };
+  const over = (top, under) => {
+    const a = top[3] + under[3] * (1 - top[3]);
+    if (!a) return [0, 0, 0, 0];
+    return [0, 1, 2].map((i) => (top[i] * top[3] + under[i] * under[3] * (1 - top[3])) / a).concat(a);
+  };
+  const lum = (c) => {
+    const [r, g, b] = c.slice(0, 3).map((v) => {
+      v /= 255;
+      return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const hex = (c) => "#" + c.slice(0, 3).map((v) => Math.round(v).toString(16).padStart(2, "0")).join("");
+  const media = "img, video, canvas, picture, iframe, svg image";
+  const bgCache = new Map();
+  // The colour under an element: its own background over its parent's, up to
+  // the first opaque one (the page is white under everything). null = could not check.
+  const bgOf = (el) => {
+    if (!el || el === document.documentElement.parentNode) return [255, 255, 255, 1];
+    if (bgCache.has(el)) return bgCache.get(el);
+    const s = getComputedStyle(el);
+    let res;
+    if (s.backgroundImage !== "none") res = null;
+    else {
+      const own = rgba(s.backgroundColor);
+      if (own[3] >= 0.999) res = own;
+      else {
+        const under = bgOf(el.parentElement || (el === document.body ? document.documentElement : null));
+        res = under && over(own, under);
+      }
+    }
+    bgCache.set(el, res);
+    return res;
+  };
+  const seen = new Map();
+  // White words on the brand orange are KEPT (Andy, 2026-12-04: "orange in a
+  // white room ... it'll stand out hard"; a darker orange would not help).
+  // About 3:1, so they are left out of the under-4.5 warning, never the FAIL.
+  const brand = rgba(getComputedStyle(document.documentElement).getPropertyValue("--primary").trim() || "transparent");
+  const isBrandWhite = (fg, bg) =>
+    brand[3] > 0 && fg.slice(0, 3).every((v) => v >= 250) && [0, 1, 2].every((i) => Math.abs(bg[i] - brand[i]) <= 3);
+  for (const { n, host, r } of texts) {
+    if (host.closest(":disabled, [aria-disabled=true]")) continue;
+    // A picture or video painted under this text, not inside its own box.
+    const cx = r.left + Math.min(r.width, 20) / 2;
+    const cy = r.top + r.height / 2;
+    if (cx >= 0 && cy >= 0 && cx < innerWidth && cy < innerHeight) {
+      const stack = document.elementsFromPoint(cx, cy);
+      const i = stack.findIndex((e) => e === host || host.contains(e));
+      if (stack.slice(Math.max(i, 0)).some((e) => e.matches(media) && !e.contains(host))) continue;
+    }
+    const bg = bgOf(host);
+    if (!bg) continue;
+    const s = getComputedStyle(host);
+    let fg = rgba(s.color);
+    let alpha = fg[3];
+    for (let p = host; p && p !== document.documentElement; p = p.parentElement) alpha *= +getComputedStyle(p).opacity;
+    if (alpha <= 0.02) continue; // transparent text (gradient text clips a background)
+    fg = over([fg[0], fg[1], fg[2], alpha], bg);
+    const L1 = lum(fg), L2 = lum(bg);
+    const ratio = (Math.max(L1, L2) + 0.05) / (Math.min(L1, L2) + 0.05);
+    const size = parseFloat(s.fontSize);
+    const large = size >= 24 || (size >= 18.66 && +s.fontWeight >= 700);
+    const level = ratio < 3 ? "contrastFail" : ratio < 4.5 && !large && !isBrandWhite(fg, bg) ? "lowContrast" : null;
+    if (!level) continue;
+    const key = `${level}|${hex(fg)}|${hex(bg)}|${typeof host.className === "string" ? host.className : host.tagName}`;
+    const hit = seen.get(key);
+    if (hit) hit.count++;
+    else seen.set(key, { level, count: 1, line: `"${n.textContent.trim().replace(/\s+/g, " ").slice(0, 40)}" ${ratio.toFixed(2)}:1 ${hex(fg)} on ${hex(bg)} ${size}px at ${cssPath(host)}` });
+  }
+  for (const { level, count, line } of seen.values()) out[level].push(count > 1 ? `${line} (x${count})` : line);
+
+  // 9. PILLS OR CIRCLES SIDE BY SIDE WITH DIFFERENT HEIGHTS (a 32px "Message"
+  // pill beside a 40px round Save button). Same row = centres within 4px,
+  // under 24px apart, same parent or grandparent. 2px or more apart is a finding.
+  const round = [...document.querySelectorAll("button, a[href], [role=button]")].filter((el) => {
+    if (!shown(el) || el.closest(".sr-only")) return false;
+    const r = el.getBoundingClientRect();
+    return r.height >= 24 && r.height <= 60 && (parseFloat(getComputedStyle(el).borderTopLeftRadius) || 0) >= r.height / 2 - 1;
+  });
+  const near = (a, b) => {
+    const pa = a.parentElement, pb = b.parentElement;
+    return pa === pb || pa?.parentElement === pb?.parentElement || pa === pb?.parentElement || pa?.parentElement === pb;
+  };
+  for (let i = 0; i < round.length; i++) {
+    for (let j = i + 1; j < round.length; j++) {
+      const a = round[i], b = round[j];
+      if (a.contains(b) || b.contains(a) || !near(a, b)) continue;
+      const ra = a.getBoundingClientRect(), rb = b.getBoundingClientRect();
+      if (Math.abs(ra.top + ra.height / 2 - (rb.top + rb.height / 2)) > 4) continue;
+      const gap = Math.max(rb.left - ra.right, ra.left - rb.right);
+      if (gap < -1 || gap >= 24 || Math.abs(ra.height - rb.height) < 2) continue;
+      out.sizeMismatch.push(`${label(a)} ${Math.round(ra.height)}px beside ${label(b)} ${Math.round(rb.height)}px`);
+    }
+  }
+
+  for (const k of ["sideways", "wrapped", "pillWraps", "clipped", "smallTaps", "smallFields", "stretched", "nameFlush", "contrastFail", "lowContrast", "sizeMismatch"]) out[k] = [...new Set(out[k])].slice(0, 25);
   return out;
 })()
