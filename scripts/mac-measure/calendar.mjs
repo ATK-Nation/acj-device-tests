@@ -1,18 +1,29 @@
-// Pictures and measures Apple's Calendar app on GitHub's newest Mac, for Andy's
-// calendar redesign (Design rules audit chat, 2026-12-06: every Mac reference so far was
-// macOS 26). Read docs/calendar-macos27.md.
+// Uses Apple's Calendar app on GitHub's newest Mac, the way a person would, and pictures
+// every step, for Andy's calendar redesign. Andy, 2026-12-06: "actually do what we did for
+// the old macOS calendar audit ... actually breaking down everything they did", because
+// the macOS 26 design is thrown away for the newer macOS 27 one. Read
+// docs/calendar-macos27.md.
 //
-// Run by mac-measure.yml with -f part=calendar -f image=xcode-27 (the only label on
-// macOS 27; it is the normal size, so a public repo pays nothing). Start it with
+// Run by mac-measure.yml with -f part=calendar -f image=xcode-27 (the only label on macOS
+// 27; it is the normal size, so a public repo pays nothing). Start it with
 //   pnpm device-tests:run measure -f image=xcode-27 -f part=calendar
 //
-// What it captures, in dark and then light: day, week, month and year views, the
-// calendar list, search (field, suggestions, results), the new-event and event
-// pop-overs, and the right-click menus. Sizes come from macOS's Accessibility system
-// (points), saved as ax-*.json beside each picture.
+// Dark mode: every input on every place (items, empty days, day numbers, week headers,
+// the all-day row, the sidebar list, the small month, search, the inbox, the + button),
+// with clicks, double clicks, right clicks, middle clicks, drags, Option-drags, scrolls,
+// swipes and keys, plus every menu and every Settings tab. Light mode: the looks (views,
+// cards, menus, search). Each picture is named after the step.
 //
-// It never signs in. Its sample events go in the Mac's own local calendar on a
-// computer GitHub throws away after the run.
+// The calendar grid is not in macOS's Accessibility tree on macOS 27 (only the toolbar
+// is), so points come from the pictures of the 2026-12-07 run (screen 1024 x 768 points,
+// 1 pixel per point, window at 0,31, 1024 x 673): Month columns 146.3 wide from x 0, rows
+// 90 tall from y 168, a day's first item 40 below its top, then 17 apart; Week has a 60
+// wide time column, then columns 138 wide, 7 AM at y 231 and 41.4 per hour.
+//
+// It never signs in. Its sample events are imported from an .ics file into the Mac's own
+// local calendar, on a computer GitHub throws away after the run. It never sends an Apple
+// Event to Calendar: that makes macOS ask whether the runner may control it, and the
+// question covers the window (2026-11-23 and 2026-12-07).
 // Exit 0 always: every step that could not be done is named in summary.md.
 
 import { execFile } from "node:child_process";
@@ -24,13 +35,13 @@ const run = promisify(execFile);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const OUT = resolve("mac-measure-output");
 const AX = resolve("scripts/mac-measure/ax-dump.js");
-const MOUSE = `${OUT}/Mouse`;
+const MOUSE = resolve("scripts/mac-measure/mouse.js");
 const notes = [];
 const note = (line) => {
   console.log(line);
   notes.push(line);
 };
-const sizes = [];
+const steps = [];
 mkdirSync(OUT, { recursive: true });
 
 const text = async (cmd, args, ms = 30_000) => {
@@ -41,16 +52,25 @@ const text = async (cmd, args, ms = 30_000) => {
   }
 };
 const osa = (script, ms = 30_000) => text("osascript", ["-e", script], ms);
-const keystroke = (k, mods = []) =>
-  osa(`tell application "System Events" to keystroke "${k}"${mods.length ? ` using {${mods.map((m) => `${m} down`).join(", ")}}` : ""}`);
-const keyCode = (c, mods = []) =>
-  osa(`tell application "System Events" to key code ${c}${mods.length ? ` using {${mods.map((m) => `${m} down`).join(", ")}}` : ""}`);
-const ESC = 53;
-const RETURN = 36;
-const mouse = (kind, x, y) => text(MOUSE, [kind, String(Math.round(x)), String(Math.round(y))]);
-// `open -a`, never `tell application "Calendar"`: an Apple Event to Calendar makes macOS ask
-// whether the runner may control it, and that question covers the window (first run).
-const front = () => text("open", ["-a", "Calendar"]);
+const inCal = (body) => osa(`tell application "System Events" to tell process "Calendar"\n${body}\nend tell`);
+const keys = async (k, using = "") => {
+  await inCal(`keystroke "${k}"${using ? ` using {${using}}` : ""}`);
+  await sleep(1000);
+};
+const code = async (c, using = "") => {
+  await inCal(`key code ${c}${using ? ` using {${using}}` : ""}`);
+  await sleep(900);
+};
+const K = { esc: 53, ret: 36, tab: 48, del: 51, left: 123, right: 124, down: 125, up: 126 };
+const mouse = async (...a) => {
+  const r = await text("osascript", ["-l", "JavaScript", MOUSE, ...a.map(String)]);
+  if (r !== "ok") note(`mouse ${a.join(" ")}: ${r}`);
+  await sleep(1100);
+};
+const front = async () => {
+  await text("open", ["-a", "Calendar"]);
+  await sleep(700);
+};
 
 let theme = "dark";
 const shot = async (name) => {
@@ -59,64 +79,39 @@ const shot = async (name) => {
   if (r.startsWith("FAILED")) note(`picture ${file}: ${r}`);
 };
 const axDump = async (name, mode = "windows") => {
-  const file = `ax-${theme}-${name}.json`;
   const r = await text("osascript", ["-l", "JavaScript", AX, "Calendar", mode, "3000"], 180_000);
-  if (r.startsWith("FAILED")) {
-    note(`sizes ${theme} ${name}: ${r}`);
-    return [];
-  }
-  writeFileSync(`${OUT}/${file}`, r);
+  if (r.startsWith("FAILED")) return note(`sizes ${theme} ${name}: ${r.slice(0, 160)}`);
+  writeFileSync(`${OUT}/ax-${theme}-${name}.json`, r);
+};
+// One step: do it, picture it, and keep a line for the summary.
+const step = async (name, what, doIt, dump) => {
   try {
-    const els = JSON.parse(r);
-    sizes.push({ name: `${theme} ${name}`, els });
-    return els;
-  } catch {
-    note(`sizes ${theme} ${name}: not JSON`);
-    return [];
+    await doIt();
+  } catch (e) {
+    note(`${name}: ${e.message}`);
   }
-};
-const capture = async (name, mode) => {
-  await sleep(1200);
+  await sleep(500);
   await shot(name);
-  return axDump(name, mode);
+  if (dump) await axDump(name, dump);
+  steps.push(`| ${theme} | ${name} | ${what} |`);
 };
-const finish = () => {
-  const lines = ["# macOS Calendar, measured", "", ...notes.map((n) => `- ${n}`), "", "## Sizes (points)", ""];
-  const KEEP = new Set(["AXWindow", "AXToolbar", "AXSplitGroup", "AXSplitter", "AXOutline", "AXTable", "AXList", "AXRow", "AXTextField", "AXSearchField", "AXPopover", "AXSheet", "AXMenu", "AXMenuItem", "AXButton", "AXRadioButton", "AXPopUpButton", "AXCheckBox", "AXGroup", "AXScrollArea", "AXStaticText"]);
-  for (const s of sizes) {
-    lines.push(`### ${s.name}`, "", "| Depth | Role | Name | x, y | w x h |", "|---|---|---|---|---|");
-    let n = 0;
-    for (const e of s.els) {
-      if (!KEEP.has(e.role) || !e.size || e.d > 9) continue;
-      if (e.role === "AXStaticText" && !e.value && !e.name) continue;
-      const label = String(e.name || e.desc || e.value || e.sub || "").replace(/\|/g, "/").slice(0, 50);
-      lines.push(`| ${e.d} | ${e.role}${e.sub ? ` (${e.sub})` : ""} | ${label} | ${e.pos} | ${e.size[0]} x ${e.size[1]} |`);
-      if (++n >= 160) break;
-    }
-    lines.push("");
-  }
-  const report = lines.join("\n");
-  writeFileSync(`${OUT}/summary.md`, `${report}\n`);
-  if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${notes.map((n) => `- ${n}`).join("\n")}\n`);
-  process.exit(0);
+const closeAll = async () => {
+  await code(K.esc);
+  await code(K.esc);
 };
 
-// 1. Which Mac this is.
+// 1. Which Mac this is, in dark mode first (Andy looks at dark pictures).
 note(`macOS: ${(await text("sw_vers", [])).replace(/\s+/g, " ")}`);
 note(`Xcode: ${(await text("xcodebuild", ["-version"])).replace(/\s+/g, " ")}`);
-note(`Screen: ${(await text("system_profiler", ["SPDisplaysDataType"])).split("\n").filter((l) => /Resolution|UI Looks like|Retina/i.test(l)).map((l) => l.trim()).join("; ")}`);
 await osa('tell application "System Events" to tell appearance preferences to set dark mode to true');
-const built = await text("swiftc", ["-O", "-o", MOUSE, "scripts/mac-measure/mouse.swift"], 600_000);
-if (built.startsWith("FAILED")) note(`mouse helper did not build, so no clicks: ${built}`);
 
-// 2. Sample events in the local calendar, so every view has something in it. They come
-// from an .ics file Calendar imports (no Apple Event, so no permission question).
+// 2. Sample events, relative to the run day (so "today" always has items).
 const pad = (n) => String(n).padStart(2, "0");
 const day0 = new Date();
 day0.setHours(0, 0, 0, 0);
+const dayAt = (days) => new Date(day0.getTime() + days * 86_400_000);
 const at = (days, h = 0, m = 0) => {
-  const d = new Date(day0.getTime() + days * 86_400_000);
-  d.setHours(h, m, 0, 0);
+  const d = dayAt(days);
   return `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}T${pad(h)}${pad(m)}00`;
 };
 const date = (days) => at(days).slice(0, 8);
@@ -137,118 +132,261 @@ const ics = [
   "END:VCALENDAR",
 ].join(CRLF) + CRLF;
 writeFileSync(`${OUT}/sample-events.ics`, ics);
-await text("open", ["-a", "Calendar"]);
-await sleep(12_000);
+
+await front();
+await sleep(11_000);
 await shot("0-first-launch");
-await keyCode(RETURN);
-await sleep(1500);
+await code(K.ret);
 const imported = await text("open", ["-a", "Calendar", `${OUT}/sample-events.ics`]);
 await sleep(4000);
 await shot("0-import-question");
-await keyCode(RETURN); // "Add events to the calendar": OK
+await code(K.ret); // "Adding a new event ... select a destination calendar": OK
 await sleep(3000);
-const cal = "Calendar";
-note(imported.startsWith("FAILED") ? `sample events not imported: ${imported}` : "sample events imported from an .ics file (see 0-import-question)");
+await shot("0-after-import");
+await closeAll(); // the import opens the first event's card
+note(imported.startsWith("FAILED") ? `sample events not imported: ${imported}` : "sample events imported from an .ics file");
 
-const placeWindow = () =>
-  osa(`tell application "System Events" to tell process "Calendar"
-  set position of window 1 to {0, 25}
-  set size of window 1 to {1024, 690}
-end tell`);
-
-const menu = (menuName, item) =>
-  osa(`tell application "System Events" to tell process "Calendar"
-  set frontmost to true
-  click menu item "${item}" of menu "${menuName}" of menu bar item "${menuName}" of menu bar 1
-end tell`);
-
-// Finds an element by part of its name in the last size dump, and returns its centre.
-const centreOf = (els, part) => {
-  const e = els.find((x) => x.size && x.size[0] > 4 && String(x.name ?? x.desc ?? x.value ?? "").includes(part));
-  return e ? [e.pos[0] + e.size[0] / 2, e.pos[1] + e.size[1] / 2] : null;
+await inCal(`set position of window 1 to {0, 31}
+  set size of window 1 to {1024, 673}`);
+note(`window: ${await inCal("get {position, size} of window 1")}`);
+// The calendar list off, so the grid starts at x 0 like the measured pictures.
+const listShown = async () => (await inCal('get value of radio button "Calendars" of radio group 1 of group 1 of toolbar 1 of window 1')).trim();
+const setList = async (on) => {
+  const v = await listShown();
+  if ((v === "1") !== on) await mouse("click", 115, 57);
 };
+await setList(false);
 
-async function pass() {
-  await front();
-  await placeWindow();
-  await sleep(800);
-  // Views. Cmd+1 to 4 are Day, Week, Month, Year.
-  await keystroke("t", ["command"]); // Today
-  const views = {};
-  for (const [i, v] of [[1, "day"], [2, "week"], [3, "month"], [4, "year"]]) {
-    await keystroke(String(i), ["command"]);
-    views[v] = await capture(`1-${v}`);
-  }
-  // The calendar list (sidebar), shown, in Week view.
-  await keystroke("2", ["command"]);
-  // The list shows by default once it has been opened; record the View menu's names.
-  await axDump("view-menu-names", "menubar:View");
-  const week = await capture("2-week-with-calendar-list");
+// Month grid points for a day `days` from today.
+const first = new Date(day0.getFullYear(), day0.getMonth(), 1);
+const cellOf = (days) => {
+  const idx = first.getDay() + Math.round((dayAt(days) - first) / 86_400_000);
+  return { col: idx % 7, row: Math.floor(idx / 7) };
+};
+const mx = (days) => Math.round(146.3 * cellOf(days).col + 73);
+const myItem = (days, k = 0) => 168 + 90 * cellOf(days).row + 40 + 17 * k;
+const myNumber = (days) => 168 + 90 * cellOf(days).row + 14;
+const mxNumber = (days) => Math.round(146.3 * (cellOf(days).col + 1) - 22);
+const myEmpty = (days) => 168 + 90 * cellOf(days).row + 78;
+// Week points: a day's column and an hour.
+const wx = (days) => Math.round(60 + 138 * dayAt(days).getDay() + 69);
+const wy = (h) => Math.round(231 + (h - 7) * 41.4);
 
-  // An event's pop-over: double click it.
-  const ev = centreOf(week, "Design Review") ?? centreOf(week, "Call with Sam") ?? centreOf(views.week ?? [], "Design Review");
-  if (ev) {
-    await mouse("double", ...ev);
-    await capture("3-event-popover");
-    await keyCode(ESC);
-    await sleep(800);
-    // Right-click menu on the event.
-    await mouse("right", ...ev);
-    await capture("4-event-right-click", "menus");
-    await keyCode(ESC);
-    await sleep(800);
-  } else note(`${theme}: could not find the "Design Review" event to click`);
+async function everyInput() {
+  // MONTH VIEW
+  await keys("3", "command down");
+  await keys("t", "command down");
+  await step("m-01-month", "Month view with the sample items", async () => {}, "windows");
+  await step("m-02-plus-button", "Press the + button", () => mouse("click", 198, 57), "windows");
+  await step("m-03-quick-typed", "Type in Create Quick Event", () => keys("Lunch with Ana tomorrow at 12pm"));
+  await step("m-04-quick-return", "Press Return in Quick Event", () => code(K.ret), "windows");
+  await closeAll();
+  await keys("z", "command down");
+  await step("m-05-item-click", "Click an item", () => mouse("click", mx(0), myItem(0)));
+  await step("m-06-item-hover", "Hover another item for 2 seconds", async () => {
+    await mouse("move", mx(0), myItem(0, 2));
+    await sleep(2000);
+  });
+  await step("m-07-item-dclick", "Double-click an item", () => mouse("dclick", mx(0), myItem(0)), "windows");
+  await closeAll();
+  await step("m-08-item-rclick", "Right-click an item", () => mouse("rclick", mx(0), myItem(0)), "menus");
+  await closeAll();
+  await step("m-09-item-mclick", "Middle-click an item", () => mouse("mclick", mx(0), myItem(0)));
+  await closeAll();
+  await step("m-10-empty-rclick", "Right-click an empty day", () => mouse("rclick", mx(6), myEmpty(6)), "menus");
+  await closeAll();
+  await step("m-11-empty-dclick", "Double-click an empty day", () => mouse("dclick", mx(6), myEmpty(6)), "windows");
+  await step("m-12-new-esc", "Press Esc on the new item", () => code(K.esc));
+  await closeAll();
+  await keys("z", "command down");
+  await step("m-13-daynumber-hover", "Hover a day number", () => mouse("move", mxNumber(6), myNumber(6)));
+  await step("m-14-daynumber-click", "Click a day number", () => mouse("click", mxNumber(6), myNumber(6)));
+  await step("m-15-daynumber-dclick", "Double-click a day number", () => mouse("dclick", mxNumber(6), myNumber(6)), "windows");
+  await keys("3", "command down");
+  await keys("t", "command down");
+  await step("m-16-more-click", 'Click "+N more" on the full day', () => mouse("click", mx(5), myItem(5, 2) + 1), "windows");
+  await closeAll();
+  await step("m-17-drag-move", "Drag an item to another day", () => mouse("drag", mx(0), myItem(0), mx(6), myItem(6)));
+  await keys("z", "command down");
+  await step("m-18-drag-copy", "Option-drag an item", () => mouse("drag", mx(0), myItem(0), mx(6), myItem(6), "alt"));
+  await keys("z", "command down");
+  await step("m-19-drag-multiday", "Drag the multi-day bar to another week", () => mouse("drag", mx(2), myItem(2), mx(9), myItem(9)));
+  await keys("z", "command down");
+  await step("m-20-drag-across-empty", "Drag across empty days", () => mouse("drag", mx(7), myEmpty(7), mx(9), myEmpty(9)), "windows");
+  await closeAll();
+  await keys("z", "command down");
+  await mouse("click", mx(0), myItem(0));
+  await step("m-21-shift-click", "Shift-click a second item", () => mouse("click", mx(3), myItem(3, 1), "shift"));
+  await step("m-22-cmd-click", "Cmd-click a third item", () => mouse("click", mx(0), myItem(0, 1), "cmd"));
+  await mouse("click", mx(0), myItem(0));
+  await step("m-23-key-tab", "Tab with an item selected", () => code(K.tab));
+  await step("m-24-key-arrow", "Right arrow with an item selected", () => code(K.right));
+  await step("m-25-key-return", "Return on a selected item", () => code(K.ret), "windows");
+  await closeAll();
+  await mouse("click", mx(0), myItem(0));
+  await step("m-26-key-cmd-i", "Cmd+I on a selected item", () => keys("i", "command down"), "windows");
+  await closeAll();
+  await mouse("click", mx(0), myItem(0));
+  await step("m-27-key-delete", "Delete key on a selected item", () => code(K.del), "windows");
+  await closeAll();
+  await keys("z", "command down");
+  await step("m-28-key-next", "Cmd+Right arrow", () => code(K.right, "command down"));
+  await step("m-29-key-today", "Cmd+T", () => keys("t", "command down"));
+  await step("m-30-scroll-down", "Scroll down", () => mouse("scroll", 0, -600));
+  await step("m-31-scroll-up", "Scroll up", () => mouse("scroll", 0, 600));
+  await step("m-32-swipe-left", "Two-finger swipe sideways", () => mouse("scroll", -600, 0));
+  await keys("t", "command down");
+  await step("m-33-today-hover", "Hover the Today button", () => mouse("move", 949, 112));
+  await step("m-34-arrow-click", "Click the next arrow", () => mouse("click", 998, 112));
+  await keys("t", "command down");
 
-  // New event: double click an empty slot (late evening, today's column).
-  const win = week.find((e) => e.role === "AXWindow");
-  if (win && ev) {
-    const empty = [ev[0], Math.min(win.pos[1] + win.size[1] - 60, ev[1] + 300)];
-    await mouse("right", ...empty);
-    await capture("5-empty-slot-right-click", "menus");
-    await keyCode(ESC);
-    await sleep(800);
-    await mouse("double", ...empty);
-    await capture("6-new-event");
-    await keyCode(RETURN);
-    await sleep(600);
-    await keystroke("z", ["command"]); // undo the new event
-    await sleep(800);
-  }
-  // File > New Event, the menu way.
-  const made = await keystroke("n", ["command"]);
-  if (!made.startsWith("FAILED")) {
-    await capture("7-new-event-from-menu");
-    await keyCode(ESC);
-    await sleep(500);
-    await keystroke("z", ["command"]);
-    await sleep(800);
-  } else note(`${theme}: Cmd+N failed (${made.slice(0, 120)})`);
+  // WEEK VIEW
+  await keys("2", "command down");
+  await keys("t", "command down");
+  await step("w-01-week", "Week view", async () => {}, "windows");
+  await step("w-02-drag-create", "Drag down on empty time", () => mouse("drag", wx(6), wy(13), wx(6), wy(15)), "windows");
+  await closeAll();
+  await keys("z", "command down");
+  await step("w-03-dclick-empty", "Double-click empty time", () => mouse("dclick", wx(6), wy(16)), "windows");
+  await closeAll();
+  await keys("z", "command down");
+  await step("w-04-rclick-empty", "Right-click empty time", () => mouse("rclick", wx(6), wy(16)), "menus");
+  await closeAll();
+  await step("w-05-item-hover", "Hover an item", () => mouse("move", wx(0), wy(10) + 15));
+  await step("w-06-item-click", "Click an item", () => mouse("click", wx(0), wy(10) + 15));
+  await step("w-07-item-dclick", "Double-click an item", () => mouse("dclick", wx(0), wy(10) + 15), "windows");
+  await closeAll();
+  await step("w-08-edge-stretch", "Drag an item's bottom edge down", () => mouse("drag", wx(3), wy(17) - 2, wx(3), wy(18)));
+  await keys("z", "command down");
+  await step("w-09-move-time", "Drag an item to a new time", () => mouse("drag", wx(3), wy(16) + 15, wx(3), wy(13) + 15));
+  await keys("z", "command down");
+  await step("w-10-move-day", "Drag an item to another day", () => mouse("drag", wx(3), wy(16) + 15, wx(4), wy(16) + 15));
+  await keys("z", "command down");
+  await step("w-11-header-click", "Click a day header", () => mouse("click", wx(4), 158));
+  await step("w-12-header-dclick", "Double-click a day header", () => mouse("dclick", wx(4), 158), "windows");
+  await keys("2", "command down");
+  await keys("t", "command down");
+  await step("w-13-allday-dclick", "Double-click the all-day row", () => mouse("dclick", wx(6), 184), "windows");
+  await closeAll();
+  await keys("z", "command down");
+  await step("w-14-allday-stretch", "Drag the end of the all-day bar", () => mouse("drag", wx(3) + 64, 184, wx(5), 184));
+  await keys("z", "command down");
+  await step("w-15-scroll-down", "Scroll down in Week", () => mouse("scroll", 0, -400));
+  await step("w-16-swipe", "Two-finger swipe sideways in Week", () => mouse("scroll", -600, 0));
+  await keys("t", "command down");
 
-  // Right-click on a calendar in the list.
-  const listItem = centreOf(week.filter((e) => e.role === "AXRow" || e.role === "AXCell" || e.role === "AXStaticText"), cal);
-  if (listItem && listItem[0] < 400) {
-    await mouse("right", ...listItem);
-    await capture("8-calendar-list-right-click", "menus");
-    await keyCode(ESC);
-    await sleep(800);
-  }
+  // DAY AND YEAR
+  await keys("1", "command down");
+  await step("d-01-day", "Day view", async () => {}, "windows");
+  await step("d-02-item-click", "Click an item in Day view", () => mouse("click", 300, wy(10) + 15), "windows");
+  await closeAll();
+  await keys("4", "command down");
+  await step("y-01-year", "Year view", async () => {}, "windows");
+  await step("y-02-day-click", "Click a day in Year view", () => mouse("click", 560, 300));
+  await step("y-03-day-dclick", "Double-click a day in Year view", () => mouse("dclick", 560, 300));
+  await keys("3", "command down");
+  await keys("t", "command down");
 
-  // Search: the field, then suggestions as you type, then the results list.
-  await keystroke("f", ["command"]);
-  await capture("9-search-field");
-  await keystroke("Ca");
-  await capture("10-search-suggestions");
-  await keyCode(RETURN);
-  await capture("11-search-results");
-  await keyCode(ESC);
-  await sleep(500);
-  await keyCode(ESC);
-  await sleep(800);
+  // SIDEBAR
+  await setList(true);
+  await step("s-01-list", "Calendar list shown", async () => {}, "windows");
+  await step("s-02-row-hover", "Hover a calendar", () => mouse("move", 70, 131));
+  await step("s-03-row-rclick", "Right-click a calendar", () => mouse("rclick", 70, 131), "menus");
+  await closeAll();
+  await step("s-04-row-dclick", "Double-click a calendar", () => mouse("dclick", 70, 131));
+  await closeAll();
+  await step("s-05-checkbox", "Untick a calendar", () => mouse("click", 25, 240));
+  await mouse("click", 25, 240);
+  await step("s-06-minimonth-click", "Click a day in the small month", () => mouse("click", 111, 617));
+  await step("s-07-minimonth-dclick", "Double-click a day in the small month", () => mouse("dclick", 111, 617));
+  await step("s-08-minimonth-next", "Small month's next arrow", () => mouse("click", 195, 503));
+  await step("s-09-minimonth-scroll", "Scroll on the small month", () => mouse("scroll", 0, -300));
+  await keys("t", "command down");
+  await step("s-10-inbox", "Press the Inbox button", () => mouse("click", 153, 57), "windows");
+  await mouse("click", 115, 57);
+  await setList(false);
+
+  // SEARCH
+  await keys("3", "command down");
+  await step("f-01-field", "Cmd+F", () => keys("f", "command down"), "windows");
+  await step("f-02-typing", 'Type "Ca"', () => keys("Ca"), "windows");
+  await step("f-03-results", "Press Return", () => code(K.ret), "windows");
+  await step("f-04-result-click", "Click the first result", () => mouse("click", 900, 160));
+  await step("f-05-esc", "Press Esc", () => code(K.esc));
+  await closeAll();
 }
 
-await pass();
+async function looks() {
+  await keys("t", "command down");
+  for (const [n, v] of [["1", "day"], ["2", "week"], ["3", "month"], ["4", "year"]]) await step(`v-${v}`, `${v} view`, () => keys(n, "command down"));
+  await keys("3", "command down");
+  await step("v-item-card", "An item's card", () => mouse("dclick", mx(0), myItem(0)));
+  await closeAll();
+  await step("v-item-menu", "An item's right-click menu", () => mouse("rclick", mx(0), myItem(0)));
+  await closeAll();
+  await step("v-plus", "The + button", () => mouse("click", 198, 57));
+  await closeAll();
+  await setList(true);
+  await step("v-list", "Calendar list", async () => {});
+  await setList(false);
+  await step("v-search", "Search results", async () => {
+    await keys("f", "command down");
+    await keys("Ca");
+    await code(K.ret);
+  });
+  await closeAll();
+}
+
+await front();
+await everyInput();
+
+// MENUS: every item of every menu, and a picture of each open.
+const menus = {};
+for (const m of ["Calendar", "File", "Edit", "View", "Window", "Help"]) {
+  menus[m] = await inCal(`get name of every menu item of menu "${m}" of menu bar item "${m}" of menu bar 1`);
+  await inCal(`ignoring application responses\nclick menu bar item "${m}" of menu bar 1\nend ignoring`);
+  await sleep(900);
+  await shot(`menu-${m.toLowerCase()}`);
+  await axDump(`menu-${m.toLowerCase()}`, `menubar:${m}`);
+  await code(K.esc);
+}
+writeFileSync(`${OUT}/menus.json`, JSON.stringify(menus, null, 2));
+
+// SETTINGS: every tab, by its own name.
+await keys(",", "command down");
+await sleep(1500);
+const tabs = (await inCal("get name of every button of toolbar 1 of window 1")).split(/,\s*/).filter((t) => t && !t.startsWith("FAILED"));
+note(`Settings tabs: ${tabs.join(", ") || "none read"}`);
+for (const t of tabs) {
+  await inCal(`click button "${t}" of toolbar 1 of window 1`);
+  await sleep(1200);
+  const slug = t.toLowerCase().replace(/[^a-z]+/g, "-");
+  await shot(`settings-${slug}`);
+  await axDump(`settings-${slug}`);
+}
+await keys("w", "command down");
+
 theme = "light";
 await osa('tell application "System Events" to tell appearance preferences to set dark mode to false');
 await sleep(2000);
-await pass();
-finish();
+await front();
+await looks();
+
+const report = [
+  "# macOS Calendar, used and measured",
+  "",
+  ...notes.map((n) => `- ${n}`),
+  "",
+  "## Steps (each has a picture named <theme>-<step>.png)",
+  "",
+  "| Theme | Step | What was done |",
+  "|---|---|---|",
+  ...steps,
+  "",
+  "## Menus",
+  "",
+  ...Object.entries(menus).map(([m, items]) => `- **${m}**: ${items}`),
+].join("\n");
+writeFileSync(`${OUT}/summary.md`, `${report}\n`);
+if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${notes.map((n) => `- ${n}`).join("\n")}\n`);
+process.exit(0);
