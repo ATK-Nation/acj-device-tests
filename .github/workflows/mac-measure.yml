@@ -3,6 +3,7 @@
 # scripts/device-tests/workflows/ in the main repo (docs/corners.md). Start it from
 # the main repo:
 #   node scripts/device-tests/publish.mjs --run measure   (optional) -f image=macos-15 -f part=messages
+#   node scripts/device-tests/publish.mjs --run measure -f image=xcode-27 -f part=calendar
 #
 # It runs in the PUBLIC repo ATK-Nation/acj-device-tests, where GitHub bills no
 # minutes for a Mac. Start by hand only: no push, pull_request or schedule
@@ -14,11 +15,11 @@ on:
   workflow_dispatch:
     inputs:
       image:
-        description: "GitHub Mac to use (default macos-26, the newest look)"
+        description: "GitHub Mac to use (default macos-26; xcode-27 is the only macOS 27 label)"
         required: false
         default: "macos-26"
       part:
-        description: "all (controls, menus, apps), messages (Messages bubbles) or tooltip (help tag)"
+        description: "all (controls, menus, apps), messages (Messages bubbles), tooltip (help tag) or calendar (Calendar app)"
         required: false
         default: "all"
 
@@ -35,7 +36,7 @@ jobs:
         with:
           node-version: 24
       - run: |
-          if [ "$PART" = "messages" ]; then node scripts/mac-measure/messages.mjs; elif [ "$PART" = "tooltip" ]; then node scripts/mac-measure/tooltip.mjs; else node scripts/mac-measure/run.mjs; fi
+          if [ "$PART" = "messages" ]; then node scripts/mac-measure/messages.mjs; elif [ "$PART" = "tooltip" ]; then node scripts/mac-measure/tooltip.mjs; elif [ "$PART" = "calendar" ]; then node scripts/mac-measure/calendar.mjs; else node scripts/mac-measure/run.mjs; fi
         env:
           PART: ${{ inputs.part }}
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
