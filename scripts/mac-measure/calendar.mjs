@@ -48,7 +48,9 @@ const keyCode = (c, mods = []) =>
 const ESC = 53;
 const RETURN = 36;
 const mouse = (kind, x, y) => text(MOUSE, [kind, String(Math.round(x)), String(Math.round(y))]);
-const front = () => osa('tell application "Calendar" to activate');
+// `open -a`, never `tell application "Calendar"`: an Apple Event to Calendar makes macOS ask
+// whether the runner may control it, and that question covers the window (first run).
+const front = () => text("open", ["-a", "Calendar"]);
 
 let theme = "dark";
 const shot = async (name) => {
@@ -107,39 +109,51 @@ await osa('tell application "System Events" to tell appearance preferences to se
 const built = await text("swiftc", ["-O", "-o", MOUSE, "scripts/mac-measure/mouse.swift"], 600_000);
 if (built.startsWith("FAILED")) note(`mouse helper did not build, so no clicks: ${built}`);
 
-// 2. Sample events in the local calendar, so every view has something in it.
-const events = `
-tell application "Calendar"
-  set c to first calendar whose writable is true
-  set d0 to current date
-  set hours of d0 to 0
-  set minutes of d0 to 0
-  set seconds of d0 to 0
-  make new event at end of events of c with properties {summary:"Design Review", start date:(d0 + 10 * hours), end date:(d0 + 11 * hours)}
-  make new event at end of events of c with properties {summary:"Call with Sam Lee", start date:(d0 + 14 * hours), end date:(d0 + 14 * hours + 30 * minutes), location:"Video call"}
-  make new event at end of events of c with properties {summary:"Interview: Senior Next.js Developer for a long role title", start date:(d0 + 14 * hours), end date:(d0 + 15 * hours)}
-  make new event at end of events of c with properties {summary:"Hackathon", start date:(d0 + 1 * days), end date:(d0 + 4 * days), allday event:true}
-  make new event at end of events of c with properties {summary:"Weekly Check-in", start date:(d0 + 2 * days + 9 * hours), end date:(d0 + 2 * days + 9 * hours + 30 * minutes), recurrence:"FREQ=WEEKLY;COUNT=6"}
-  make new event at end of events of c with properties {summary:"Send the Contract", start date:(d0 + 3 * days + 16 * hours), end date:(d0 + 3 * days + 17 * hours)}
-  repeat with i from 4 to 9
-    make new event at end of events of c with properties {summary:("Busy day item " & i), start date:(d0 + 5 * days + i * hours), end date:(d0 + 5 * days + i * hours + 45 * minutes)}
-  end repeat
-  return name of c
-end tell`;
+// 2. Sample events in the local calendar, so every view has something in it. They come
+// from an .ics file Calendar imports (no Apple Event, so no permission question).
+const pad = (n) => String(n).padStart(2, "0");
+const day0 = new Date();
+day0.setHours(0, 0, 0, 0);
+const at = (days, h = 0, m = 0) => {
+  const d = new Date(day0.getTime() + days * 86_400_000);
+  d.setHours(h, m, 0, 0);
+  return `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}T${pad(h)}${pad(m)}00`;
+};
+const date = (days) => at(days).slice(0, 8);
+const CRLF = "\r\n";
+const vevent = (uid, title, start, end, extra = []) =>
+  ["BEGIN:VEVENT", `UID:${uid}@acj-test`, "DTSTAMP:20261201T000000Z", `SUMMARY:${title}`, start, end, ...extra, "END:VEVENT"].join(CRLF);
+const ics = [
+  "BEGIN:VCALENDAR",
+  "VERSION:2.0",
+  "PRODID:-//acj//calendar-measure//EN",
+  vevent(1, "Design Review", `DTSTART:${at(0, 10)}`, `DTEND:${at(0, 11)}`),
+  vevent(2, "Call with Sam Lee", `DTSTART:${at(0, 14)}`, `DTEND:${at(0, 14, 30)}`, ["LOCATION:Video call"]),
+  vevent(3, "Interview: Senior Next.js Developer for a long role title", `DTSTART:${at(0, 14)}`, `DTEND:${at(0, 15)}`),
+  vevent(4, "Hackathon", `DTSTART;VALUE=DATE:${date(1)}`, `DTEND;VALUE=DATE:${date(4)}`),
+  vevent(5, "Weekly Check-in", `DTSTART:${at(2, 9)}`, `DTEND:${at(2, 9, 30)}`, ["RRULE:FREQ=WEEKLY;COUNT=6"]),
+  vevent(6, "Send the Contract", `DTSTART:${at(3, 16)}`, `DTEND:${at(3, 17)}`),
+  ...[4, 5, 6, 7, 8, 9].map((h) => vevent(10 + h, `Busy day item ${h}`, `DTSTART:${at(5, h + 6)}`, `DTEND:${at(5, h + 6, 45)}`)),
+  "END:VCALENDAR",
+].join(CRLF) + CRLF;
+writeFileSync(`${OUT}/sample-events.ics`, ics);
 await text("open", ["-a", "Calendar"]);
 await sleep(12_000);
-await front();
-await sleep(1000);
 await shot("0-first-launch");
 await keyCode(RETURN);
 await sleep(1500);
-const cal = await osa(events, 90_000);
-note(cal.startsWith("FAILED") ? `sample events not made: ${cal}` : `sample events made in the local calendar "${cal}"`);
+const imported = await text("open", ["-a", "Calendar", `${OUT}/sample-events.ics`]);
+await sleep(4000);
+await shot("0-import-question");
+await keyCode(RETURN); // "Add events to the calendar": OK
+await sleep(3000);
+const cal = "Calendar";
+note(imported.startsWith("FAILED") ? `sample events not imported: ${imported}` : "sample events imported from an .ics file (see 0-import-question)");
 
 const placeWindow = () =>
   osa(`tell application "System Events" to tell process "Calendar"
-  set position of window 1 to {20, 40}
-  set size of window 1 to {1400, 860}
+  set position of window 1 to {0, 25}
+  set size of window 1 to {1024, 690}
 end tell`);
 
 const menu = (menuName, item) =>
@@ -167,12 +181,12 @@ async function pass() {
   }
   // The calendar list (sidebar), shown, in Week view.
   await keystroke("2", ["command"]);
-  const shown = await menu("View", "Show Calendar List");
-  if (shown.startsWith("FAILED")) note(`${theme}: "Show Calendar List" not in the View menu (${shown.slice(0, 120)}); it may already be open`);
+  // The list shows by default once it has been opened; record the View menu's names.
+  await axDump("view-menu-names", "menubar:View");
   const week = await capture("2-week-with-calendar-list");
 
   // An event's pop-over: double click it.
-  const ev = centreOf(week, "Design Review") ?? centreOf(views.week ?? [], "Design Review");
+  const ev = centreOf(week, "Design Review") ?? centreOf(week, "Call with Sam") ?? centreOf(views.week ?? [], "Design Review");
   if (ev) {
     await mouse("double", ...ev);
     await capture("3-event-popover");
@@ -201,17 +215,17 @@ async function pass() {
     await sleep(800);
   }
   // File > New Event, the menu way.
-  const made = await menu("File", "New Event");
+  const made = await keystroke("n", ["command"]);
   if (!made.startsWith("FAILED")) {
     await capture("7-new-event-from-menu");
     await keyCode(ESC);
     await sleep(500);
     await keystroke("z", ["command"]);
     await sleep(800);
-  } else note(`${theme}: File > New Event failed (${made.slice(0, 120)})`);
+  } else note(`${theme}: Cmd+N failed (${made.slice(0, 120)})`);
 
   // Right-click on a calendar in the list.
-  const listItem = centreOf(week, cal.startsWith("FAILED") ? "Calendar" : cal);
+  const listItem = centreOf(week.filter((e) => e.role === "AXRow" || e.role === "AXCell" || e.role === "AXStaticText"), cal);
   if (listItem && listItem[0] < 400) {
     await mouse("right", ...listItem);
     await capture("8-calendar-list-right-click", "menus");
