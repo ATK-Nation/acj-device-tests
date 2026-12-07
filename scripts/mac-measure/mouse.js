@@ -73,8 +73,15 @@ function run(argv) {
       post(DRAGGED, x1 + ((x2 - x1) * i) / 15, y1 + ((y2 - y1) * i) / 15, 0, 1, flags);
       delay(0.04);
     }
-    delay(0.2);
+    // macOS 27 needs the pointer to rest on the drop point before the button goes up,
+    // or the item is left floating mid-drag (2026-12-07 run).
+    post(DRAGGED, x2, y2, 0, 1, flags);
+    delay(0.6);
+    post(DRAGGED, x2, y2, 0, 1, flags);
+    delay(0.3);
     post(UP, x2, y2, 0, 1, flags);
+    delay(0.4);
+    post(MOVED, x2, y2, 0, 0, 0);
   } else {
     return `unknown command ${cmd}`;
   }

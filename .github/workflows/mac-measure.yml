@@ -19,7 +19,7 @@ on:
         required: false
         default: "macos-26"
       part:
-        description: "all (controls, menus, apps), messages (Messages bubbles), tooltip (help tag) or calendar (Calendar app)"
+        description: "all (controls, menus, apps), messages (Messages bubbles), tooltip (help tag), calendar (Calendar app) or calendar-fix (its drags, Week clicks and search again)"
         required: false
         default: "all"
 
@@ -36,7 +36,7 @@ jobs:
         with:
           node-version: 24
       - run: |
-          if [ "$PART" = "messages" ]; then node scripts/mac-measure/messages.mjs; elif [ "$PART" = "tooltip" ]; then node scripts/mac-measure/tooltip.mjs; elif [ "$PART" = "calendar" ]; then node scripts/mac-measure/calendar.mjs; else node scripts/mac-measure/run.mjs; fi
+          if [ "$PART" = "messages" ]; then node scripts/mac-measure/messages.mjs; elif [ "$PART" = "tooltip" ]; then node scripts/mac-measure/tooltip.mjs; elif [ "$PART" = "calendar" ]; then node scripts/mac-measure/calendar.mjs; elif [ "$PART" = "calendar-fix" ]; then node scripts/mac-measure/calendar.mjs fix; else node scripts/mac-measure/run.mjs; fi
         env:
           PART: ${{ inputs.part }}
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

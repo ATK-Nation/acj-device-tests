@@ -172,6 +172,106 @@ const myEmpty = (days) => 168 + 90 * cellOf(days).row + 78;
 const wx = (days) => Math.round(60 + 138 * dayAt(days).getDay() + 69);
 const wy = (h) => Math.round(231 + (h - 7) * 41.4);
 
+// Items found by colour in a fresh picture (see find-items.swift): their vertical runs
+// inside a strip of the screen.
+const FIND = `${OUT}/FindItems`;
+const findItems = async (x0, x1, y0 = 200, y1 = 700) => {
+  await text("screencapture", ["-x", `${OUT}/probe.png`]);
+  const r = await text(FIND, [`${OUT}/probe.png`, String(x0), String(x1), String(y0), String(y1)]);
+  try {
+    return JSON.parse(r);
+  } catch {
+    note(`find items ${x0}-${x1}: ${r.slice(0, 120)}`);
+    return [];
+  }
+};
+const weekColX = (days) => Math.round(60 + 138 * dayAt(days).getDay());
+const hideList = () => inCal('try\nclick menu item "Hide Calendar List" of menu "View" of menu bar item "View" of menu bar 1\nend try');
+const showList = () => inCal('try\nclick menu item "Show Calendar List" of menu "View" of menu bar item "View" of menu bar 1\nend try');
+
+// The steps the 2026-12-07 run could not test: drags (the item was left floating) and
+// Week clicks (the view had scrolled, so fixed points hit empty time), plus the small
+// month's arrow and a click on a search result.
+async function fixSteps() {
+  await hideList();
+  // Month drags, each from a clean state.
+  const clean = async () => {
+    await closeAll();
+    await keys("3", "command down");
+    await keys("t", "command down");
+  };
+  await clean();
+  await step("x-01-month-before", "Month view before the drags", async () => {});
+  await step("x-02-drag-move", "Drag an item to another day", () => mouse("drag", mx(0), myItem(0), mx(6), myItem(6)));
+  await step("x-03-undo-move", "Cmd+Z after the move", () => keys("z", "command down"));
+  await clean();
+  await step("x-04-drag-copy", "Option-drag an item", () => mouse("drag", mx(0), myItem(0), mx(6), myItem(6), "alt"));
+  await step("x-05-undo-copy", "Cmd+Z after the copy", () => keys("z", "command down"));
+  await clean();
+  await step("x-06-drag-multiday", "Drag the multi-day bar to the next week", () => mouse("drag", mx(2), myItem(2), mx(9), myItem(9)));
+  await keys("z", "command down");
+  await clean();
+  await step("x-07-drag-across-empty", "Drag across empty days", () => mouse("drag", mx(7), myEmpty(7), mx(9), myEmpty(9)), "windows");
+  await closeAll();
+  await keys("z", "command down");
+  await clean();
+  await step("x-08-drag-bar-end", "Drag the end of the multi-day bar one day further", () => mouse("drag", mx(3) + 60, myItem(3), mx(4) + 40, myItem(4)));
+  await keys("z", "command down");
+
+  // Week: find the items by colour first.
+  await keys("2", "command down");
+  await keys("t", "command down");
+  await step("x-10-week", "Week view", async () => {});
+  const today = await findItems(weekColX(0) + 2, weekColX(0) + 10);
+  const later = await findItems(weekColX(3) + 2, weekColX(3) + 10);
+  note(`Week items found: today ${JSON.stringify(today)}, day+3 ${JSON.stringify(later)}`);
+  const it = today[0];
+  const cx0 = weekColX(0) + 60;
+  if (it) {
+    const iy = Math.round((it.y0 + it.y1) / 2);
+    await step("x-11-item-hover", "Hover an item for 2 seconds", async () => {
+      await mouse("move", cx0, iy);
+      await sleep(2000);
+    });
+    await step("x-12-item-click", "Click an item", () => mouse("click", cx0, iy));
+    await step("x-13-item-dclick", "Double-click an item", () => mouse("dclick", cx0, iy), "windows");
+    await closeAll();
+    await step("x-14-item-rclick", "Right-click an item", () => mouse("rclick", cx0, iy), "menus");
+    await closeAll();
+    await step("x-15-move-time", "Drag an item 2 hours later", () => mouse("drag", cx0, iy, cx0, iy + 83));
+    await step("x-16-undo", "Cmd+Z", () => keys("z", "command down"));
+    await step("x-17-move-day", "Drag an item to the next day", () => mouse("drag", cx0, iy, cx0 + 138, iy));
+    await keys("z", "command down");
+    await step("x-18-edge-bottom", "Drag an item's bottom edge 1 hour down", () => mouse("drag", cx0, it.y1 - 1, cx0, it.y1 + 41));
+    await keys("z", "command down");
+    await step("x-19-edge-top", "Drag an item's top edge 1 hour up", () => mouse("drag", cx0, it.y0 + 1, cx0, it.y0 - 41));
+    await keys("z", "command down");
+    await step("x-20-option-drag", "Option-drag an item to the next day", () => mouse("drag", cx0, iy, cx0 + 138, iy, "alt"));
+    await keys("z", "command down");
+  } else note("Week: no item found in today's column, so the item steps were skipped");
+  await closeAll();
+
+  // Sidebar: the small month's arrows.
+  await keys("3", "command down");
+  await showList();
+  await sleep(800);
+  await step("x-30-minimonth-next", "Small month's next arrow", () => mouse("click", 196, 512));
+  await step("x-31-minimonth-prev", "Small month's previous arrow", () => mouse("click", 27, 512));
+  await step("x-32-minimonth-today-dclick", "Double-click today in the small month", () => mouse("dclick", 56, 593));
+  await hideList();
+
+  // Search with the list hidden, then click a result.
+  await keys("3", "command down");
+  await keys("t", "command down");
+  await step("x-40-search-typed", 'Cmd+F and type "Call"', async () => {
+    await keys("f", "command down");
+    await keys("Call");
+  }, "windows");
+  await step("x-41-result-click", "Click the first result", () => mouse("click", 940, 205), "windows");
+  await step("x-42-result-dclick", "Double-click the first result", () => mouse("dclick", 940, 205), "windows");
+  await closeAll();
+}
+
 async function everyInput() {
   // MONTH VIEW
   await keys("3", "command down");
@@ -338,6 +438,13 @@ async function looks() {
 }
 
 await front();
+const built = await text("swiftc", ["-O", "-o", FIND, "scripts/mac-measure/find-items.swift"], 600_000);
+if (built.startsWith("FAILED")) note(`the item finder did not build: ${built.slice(0, 200)}`);
+if (process.argv[2] === "fix") {
+  await fixSteps();
+  writeFileSync(`${OUT}/summary.md`, `# macOS Calendar, the steps again\n\n${notes.map((n) => `- ${n}`).join("\n")}\n\n| Theme | Step | What was done |\n|---|---|---|\n${steps.join("\n")}\n`);
+  process.exit(0);
+}
 await everyInput();
 
 // MENUS: every item of every menu, and a picture of each open.
