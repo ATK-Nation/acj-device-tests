@@ -36,6 +36,7 @@ export const SIGNED_IN_PAGES = [
  * Pages with an id (`[slug]`, `[id]`) need a real row and are not listed.
  */
 export const NOT_SWEPT = {
+  "/onboarding/connect": "Signed in, a brand-new account only; anyone else is sent straight on.",
   "/calendar": "redirects to /dashboard/calendar",
   "/pricing/configure": "redirects to /pricing",
   "/dashboard/refer/payouts/refresh": "a Stripe return address that redirects",
