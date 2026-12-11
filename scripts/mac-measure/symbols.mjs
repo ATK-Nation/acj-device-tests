@@ -28,14 +28,14 @@ const NAMES = [
 ];
 
 try {
-  await run("swiftc", ["-swift-version", "5", "-O", "-o", `${OUT}/Symbols`, "scripts/mac-measure/symbols.swift"], { timeout: 600_000 });
+  await run("swiftc", ["-swift-version", "5", "-O", "-module-name", "SFMeasure", "-o", `${OUT}/SFMeasure`, "scripts/mac-measure/symbols.swift"], { timeout: 600_000 });
 } catch (e) {
   fail(`the measuring tool did not build: ${String(e.stderr || e.message).slice(0, 400)}`);
 }
 const sizes = {};
 for (const pt of [100, 17]) {
   try {
-    const { stdout } = await run(`${OUT}/Symbols`, [String(pt), ...NAMES], { timeout: 300_000, maxBuffer: 16 << 20 });
+    const { stdout } = await run(`${OUT}/SFMeasure`, [String(pt), ...NAMES], { timeout: 300_000, maxBuffer: 16 << 20 });
     sizes[pt] = JSON.parse(stdout);
   } catch (e) {
     fail(`the measuring tool did not run at ${pt}pt: ${String(e.stderr || e.message).slice(0, 400)}`);

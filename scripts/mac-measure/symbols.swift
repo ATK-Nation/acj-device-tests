@@ -3,7 +3,7 @@
 // image centre (what a button centres) and the alignment rect. Numbers only: no
 // symbol picture leaves the Mac (SF Symbols are Apple's; we only measure them).
 // Andy, 2026-12-11: measure how Apple centres and weights its icons.
-//   swiftc symbols.swift -o Symbols && ./Symbols <pointSize> <name> <name> ...
+//   swiftc -module-name SFMeasure symbols.swift -o SFMeasure && ./SFMeasure <pointSize> <name> <name> ...
 import AppKit
 import Foundation
 
