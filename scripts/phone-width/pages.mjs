@@ -38,6 +38,7 @@ export const SIGNED_IN_PAGES = [
 export const NOT_SWEPT = {
   "/onboarding/connect": "Signed in, a brand-new account only; anyone else is sent straight on.",
   "/calendar": "redirects to /dashboard/calendar",
+  "/keep-account": "Only for an account waiting to be deleted; one centred card, the same as /verify-device.",
   "/pricing/configure": "redirects to /pricing",
   "/dashboard/refer/payouts/refresh": "a Stripe return address that redirects",
   "/dashboard/refer/payouts/return": "a Stripe return address that redirects",
