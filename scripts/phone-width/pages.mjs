@@ -27,6 +27,8 @@ export const SIGNED_IN_PAGES = [
   "/admin/tax-filings", "/admin/tax-reviews", "/admin/trending", "/admin/upgrade-credits", "/admin/users",
   // Added by the layout audit of 2026-12-04 (no sweep opened them).
   "/admin/inbox", "/admin/company-names", "/onboarding/builder", "/ai-interview", "/checkout",
+  // Discover (5552_explore_posts, 2026-12-12): members only.
+  "/discover", "/discover/saved",
 ];
 
 /**
