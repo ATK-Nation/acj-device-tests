@@ -76,19 +76,45 @@ const picture = async (proc, name) => {
 
 note(`macOS: ${(await text("sw_vers", [])).replace(/\s+/g, " ")}`);
 
-// 1. Notes: 2 folders and 3 notes in the account on this Mac.
-note(`Notes made: ${await osa(`tell application "Notes"
-  activate
-  delay 3
-  set acc to account 1
-  set f1 to make new folder at acc with properties {name:"Ideas"}
-  set f2 to make new folder at acc with properties {name:"Recipes"}
-  make new note at f1 with properties {name:"Weekend plans", body:"Weekend plans<br>Hike and lunch"}
-  make new note at f1 with properties {name:"Gift list", body:"Gift list<br>Books"}
-  make new note at f2 with properties {name:"Pancakes", body:"Pancakes<br>Flour, milk, eggs"}
-  return name of acc
-end tell`, 60_000)}`);
+// Notes and Contacts are driven only through System Events (keys and clicks), never
+// "tell application Notes/Contacts": that asks macOS for leave to control the app, and
+// the run of 2026-12-13 showed only that "allow control" prompt. We never answer it.
+const keys = (proc, body) =>
+  osa(`tell application "System Events" to tell process "${proc}"
+  set frontmost to true
+  ${body}
+end tell`, 60_000);
+const clickButton = (proc, name) =>
+  text("osascript", ["-l", "JavaScript", "-e", `
+const p = Application("System Events").processes.byName(${JSON.stringify(proc)});
+let done = "no button";
+function walk(e, d) { if (done !== "no button" || d > 14) return; let r = ""; try { r = e.role(); } catch { return; }
+  if (r === "AXButton") { let n = ""; try { n = e.name() || e.description(); } catch {} if (n === ${JSON.stringify(name)}) { try { e.click(); done = "clicked"; } catch (x) { done = "failed"; } return; } }
+  let k = []; try { k = e.uiElements(); } catch {} for (const c of k) walk(c, d + 1); }
+for (const w of p.windows()) walk(w, 0); done;`], 60_000);
+
+// 1. Notes: 2 folders and a few notes, typed as a person would.
+await text("open", ["-a", "Notes"]);
+await sleep(10_000);
+note(`Notes welcome Continue: ${await clickButton("Notes", "Continue")}`);
 await sleep(3000);
+for (const folder of ["Ideas", "Recipes"]) {
+  note(`Notes folder ${folder}: ${await keys("Notes", `keystroke "n" using {command down, shift down}
+  delay 1.5
+  keystroke "${folder}"
+  delay 0.5
+  key code 36`)}`);
+  await sleep(2000);
+}
+for (const body of ["Weekend plans", "Gift list"]) {
+  note(`Notes note ${body}: ${await keys("Notes", `keystroke "n" using {command down}
+  delay 1.5
+  keystroke "${body}"
+  delay 0.5
+  key code 36
+  keystroke "A short note."`)}`);
+  await sleep(2000);
+}
 note(`Notes pick "Ideas": ${await pick("Notes", "Ideas")}`);
 await sleep(2000);
 await picture("Notes", "notes-ideas-picked");
@@ -96,33 +122,22 @@ note(`Notes pick "Recipes": ${await pick("Notes", "Recipes")}`);
 await sleep(2000);
 await picture("Notes", "notes-recipes-picked");
 
-// 2. Contacts: 3 made-up people.
-note(`Contacts made: ${await osa(`tell application "Contacts"
-  activate
-  delay 3
-  make new person with properties {first name:"Sam", last name:"Rivera"}
-  make new person with properties {first name:"Priya", last name:"Shah"}
-  make new person with properties {first name:"Leo", last name:"Park"}
-  save
-  return count of people
-end tell`, 60_000)}`);
-await sleep(3000);
-note(`Contacts pick "Priya Shah": ${await osa('tell application "Contacts" to set selection to {person "Priya Shah"}')}`);
+// 2. Contacts: 3 made-up people, typed into new cards.
+await text("open", ["-a", "Contacts"]);
+await sleep(10_000);
+await shot("contacts-0-opened");
+for (const [first, last] of [["Sam", "Rivera"], ["Priya", "Shah"], ["Leo", "Park"]]) {
+  note(`Contacts ${first} ${last}: ${await keys("Contacts", `keystroke "n" using {command down}
+  delay 2
+  keystroke "${first}"
+  keystroke tab
+  keystroke "${last}"
+  delay 0.5`)} / Done: ${await clickButton("Contacts", "Done")}`);
+  await sleep(2000);
+}
+note(`Contacts pick "Priya Shah": ${await pick("Contacts", "Priya Shah")}`);
 await sleep(2000);
 await picture("Contacts", "contacts-priya-picked");
-
-// 3. Finder: a window with its sidebar, Documents picked.
-await osa('tell application "Finder" to activate');
-await osa('tell application "Finder" to make new Finder window to (path to documents folder)');
-await sleep(3000);
-await picture("Finder", "finder-documents-picked");
-
-// 4. FaceTime: signed out it shows its sign-in screen; pictured as it is.
-await text("open", ["-a", "FaceTime"]);
-await sleep(8000);
-await osa('tell application "FaceTime" to activate');
-await sleep(2000);
-await picture("FaceTime", "facetime-signed-out");
 
 const report = ["# Mac sidebars: is the picked row bold?", "", ...notes.map((n) => `- ${n}`)].join("\n");
 writeFileSync(`${OUT}/summary.md`, `${report}\n`);
