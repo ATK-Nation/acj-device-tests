@@ -346,9 +346,16 @@
     const bottom = tb.bottom - line - (kb.bottom - parseFloat(ks.borderBottomWidth));
     // The knob's clear border is the gap's own drawing on every side it has one.
     const kl = kb.left + parseFloat(ks.borderLeftWidth), kr = kb.right - parseFloat(ks.borderRightWidth);
-    const side = kl - (tb.left + line) < tb.right - line - kr ? kl - (tb.left + line) : tb.right - line - kr;
-    const off = [top, bottom, side].filter((g) => Math.abs(g - want) > 0.6);
-    if (off.length) out.knobGap.push(`${label(t)}: knob ${top.toFixed(1)} / ${bottom.toFixed(1)} / ${side.toFixed(1)} from a ${Math.round(inner)} track, wants ${want} on every side`);
+    // Only the end options meet the track: the first on the left, the last on
+    // the right. Every picked option is covered exactly, middle ones too.
+    const opts = [...t.querySelectorAll(":scope > [data-seg]")].map((o) => o.getBoundingClientRect());
+    const at = opts.findIndex((o) => (kl + kr) / 2 >= o.left && (kl + kr) / 2 <= o.right);
+    const sides = [];
+    if (at <= 0) sides.push(kl - (tb.left + line));
+    if (at === opts.length - 1) sides.push(tb.right - line - kr);
+    const off = [top, bottom, ...sides].filter((g) => Math.abs(g - want) > 0.6);
+    if (off.length) out.knobGap.push(`${label(t)}: knob ${[top, bottom, ...sides].map((g) => g.toFixed(1)).join(" / ")} from a ${Math.round(inner)} track, wants ${want} on every side`);
+    else if (at >= 0 && Math.max(Math.abs(kl - opts[at].left), Math.abs(kr - opts[at].right)) > 0.6) out.knobGap.push(`${label(t)}: knob ${(kr - kl).toFixed(1)} wide on an option ${opts[at].width.toFixed(1)} wide`);
   }
 
   for (const k of ["sideways", "wrapped", "pillWraps", "clipped", "smallTaps", "smallFields", "stretched", "nameFlush", "contrastFail", "lowContrast", "sizeMismatch", "knobGap"]) out[k] = [...new Set(out[k])].slice(0, 25);
