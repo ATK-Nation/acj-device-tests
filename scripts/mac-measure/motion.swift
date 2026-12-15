@@ -437,7 +437,7 @@ func everything() {
       let t3 = tree(app)
       dump("sheet", t3)
       photo("sheet")
-      if let done = t3.first(where: { $0.role == "AXButton" && ["Done", "OK"].contains { k in $0.label.contains(k) } }) {
+      if let done = t3.first(where: { $0.role == "AXButton" && ($0.label.contains("Done") || $0.label.contains("OK")) }) {
         let dp = done.mid
         let sheet = t3.first { $0.role == "AXSheet" }?.frame ?? CGRect(x: 100, y: 60, width: 640, height: 600)
         note("settings: sheet at \(sheet)")
