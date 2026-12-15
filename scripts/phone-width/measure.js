@@ -331,7 +331,7 @@
   // ... if we ever change designs at any size it should be able to do the math").
   // A sliding knob sits height / 20 in on every side, never under 2: Apple's Mac
   // switch (Wi-Fi, 20 tall) and iPhone switch (31) both use 2, ours (40) too, and a
-  // 60 switch gets 3. docs/corners.md "A pill inside a pill fits". The knob's corner then
+  // 60 switch gets 3. docs/corners.md "One size", rule 6. The knob's corner then
   // follows (inner radius = outer radius - gap) because both are full pills.
   for (const t of document.querySelectorAll(".slide-track")) {
     if (!shown(t)) continue;
