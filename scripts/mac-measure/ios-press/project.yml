@@ -1,0 +1,34 @@
+# Made into an Xcode project by ../ios-press.mjs (xcodegen), on GitHub's Mac.
+name: PressLab
+options:
+  deploymentTarget:
+    iOS: "26.0"
+settings:
+  CODE_SIGNING_ALLOWED: "NO"
+  SWIFT_VERSION: "5.0"
+  GENERATE_INFOPLIST_FILE: "YES"
+targets:
+  PressLab:
+    type: application
+    platform: iOS
+    sources: [Press.swift]
+    settings:
+      PRODUCT_BUNDLE_IDENTIFIER: com.example.presslab
+      INFOPLIST_KEY_UILaunchScreen_Generation: "YES"
+  PressTest:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [PressTest.swift]
+    dependencies:
+      - target: PressLab
+    settings:
+      PRODUCT_BUNDLE_IDENTIFIER: com.example.presslab.tests
+      TEST_TARGET_NAME: PressLab
+schemes:
+  PressTest:
+    build:
+      targets:
+        PressLab: all
+        PressTest: [test]
+    test:
+      targets: [PressTest]
