@@ -285,10 +285,57 @@ func slide(to x: CGFloat, _ dur: Double, _ curve: CAMediaTimingFunctionName) {
   }
 }
 
+/// GitHub's Mac ships with Reduce Motion and Reduce Transparency ON, which swaps Apple's
+/// real movements for plain jumps (2026-12-15 run). Switch both off, as on a new Mac.
+func realMotion() {
+  let ws = NSWorkspace.shared
+  func isOn(_ what: String) -> Bool { what == "Motion" ? ws.accessibilityDisplayShouldReduceMotion : ws.accessibilityDisplayShouldReduceTransparency }
+  for (key, what) in [("reduceMotion", "Motion"), ("reduceTransparency", "Transparency")] where isOn(what) {
+    let p = Process()
+    p.executableURL = URL(fileURLWithPath: "/usr/bin/defaults")
+    p.arguments = ["write", "com.apple.universalaccess", key, "-bool", "false"]
+    try? p.run()
+    p.waitUntilExit()
+    wait(2)
+    note("Reduce \(what) off by command: exit \(p.terminationStatus), still on: \(isOn(what))")
+    if !isOn(what) { continue }
+    // The way a person does it: System Settings > Accessibility > Motion or Display.
+    open(["x-apple.systempreferences:com.apple.Accessibility-Settings.extension"])
+    wait(6)
+    guard let app = appElement("com.apple.systempreferences"), let w = window(app) else { note("settings: no window"); continue }
+    place(w, CGRect(x: 40, y: 40, width: 760, height: 660))
+    var t = tree(app)
+    // It reopens on the page it showed last, so go back to the list first.
+    let page = what == "Motion" ? "Motion" : "Display"
+    if t.contains(where: { $0.role == "AXCheckBox" && $0.label.hasPrefix("AX_") }) { click(CGPoint(x: 298, y: 66)); wait(2); t = tree(app) }
+    dump("accessibility-list-\(what)", t)
+    if let b = t.first(where: { $0.frame.minX > 250 && $0.frame.height > 10 && $0.label.contains(page) && ["AXButton", "AXStaticText", "AXLink"].contains($0.role) }) {
+      click(b.mid)
+      wait(3)
+      let t2 = tree(app)
+      dump("accessibility-\(what)", t2)
+      if let s = t2.first(where: { $0.role == "AXCheckBox" && $0.label.localizedCaseInsensitiveContains("reduce \(what)") }) {
+        // Until macOS itself says it is off: after the command above the switch can
+        // already look off while every app still has it on, so one click is not enough.
+        AXUIElementPerformAction(s.el, "AXScrollToVisible" as CFString)
+        wait(1)
+        for _ in 0..<4 where isOn(what) { click(describe(s.el).mid); wait(2.5); note("clicked Reduce \(what): value \(attr(s.el, kAXValueAttribute).map { "\($0)" } ?? "?"), still on: \(isOn(what))") }
+      } else { note("Reduce \(what): its switch was not found") }
+      photo("accessibility-\(what)")
+    }
+    note("Reduce \(what) after System Settings: still on: \(isOn(what))")
+  }
+  NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.systempreferences").forEach { $0.terminate() }
+  wait(2)
+}
+
 func everything() {
   let ws = NSWorkspace.shared
   note("macOS \(ProcessInfo.processInfo.operatingSystemVersionString)")
   note("Reduce Motion: \(ws.accessibilityDisplayShouldReduceMotion), Reduce Transparency: \(ws.accessibilityDisplayShouldReduceTransparency)")
+  realMotion()
+  note("Now Reduce Motion: \(ws.accessibilityDisplayShouldReduceMotion), Reduce Transparency: \(ws.accessibilityDisplayShouldReduceTransparency)")
+  if ws.accessibilityDisplayShouldReduceMotion { note("stopped: Reduce Motion could not be switched off, so nothing here would be Apple's real movement"); return }
   note("Accessibility allowed: \(AXIsProcessTrusted())")
   let mtl = MTLCreateSystemDefaultDevice()
   note("GPU: \(mtl?.name ?? "none"), processors: \(ProcessInfo.processInfo.activeProcessorCount)")
@@ -394,7 +441,7 @@ func everything() {
     let away = CGPoint(x: 560, y: 450)
     if let b = find(t, ["AXButton"], "sidebar") {
       hover("safari-toolbar-hover", b.frame, away: away)
-      press("safari-toolbar-press", b.frame, away: away, after: { wait(0.8) })
+      press("safari-toolbar-press", b.frame, away: away, after: { wait(0.8); key(37, [.maskCommand, .maskShift]); wait(1.2) })
     } else { note("safari: no sidebar button found") }
   }
 
@@ -409,6 +456,15 @@ func everything() {
     let away = CGPoint(x: 900, y: 400)
     func bring(_ f: Found) -> Found {
       AXUIElementPerformAction(f.el, "AXScrollToVisible" as CFString)
+      wait(1)
+      // Some rows ignore that, so turn the wheel until the row is inside the window.
+      for _ in 0..<60 {
+        let y = frame(f.el).midY
+        if y > 160 && y < 560 { break }
+        move(CGPoint(x: 520, y: 400))
+        CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: y > 360 ? -60 : 60, wheel2: 0, wheel3: 0)?.post(tap: .cghidEventTap)
+        wait(0.08)
+      }
       wait(1)
       return describe(f.el)
     }
