@@ -15,7 +15,7 @@ import UniformTypeIdentifiers
 
 let out = CommandLine.arguments.count > 1 ? CommandLine.arguments[1] : "."
 let only = CommandLine.arguments.count > 2 ? Set(CommandLine.arguments[2].split(separator: ",").map(String.init)) : []
-let REPS = 3
+let REPS = 5
 var notes: [String] = []
 func note(_ s: String) { print(s); fflush(stdout); notes.append(s) }
 
@@ -124,7 +124,6 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate {
   func stream(_ s: SCStream, didOutputSampleBuffer b: CMSampleBuffer, of type: SCStreamOutputType) {
     guard type == .screen,
       let a = (CMSampleBufferGetSampleAttachmentsArray(b, createIfNecessary: false) as? [[SCStreamFrameInfo: Any]])?.first,
-      let raw = a[.status] as? Int, SCFrameStatus(rawValue: raw) == .complete,
       let px = CMSampleBufferGetImageBuffer(b) else { return }
     let t = (a[.displayTime] as? UInt64).map(secs) ?? now()
     CVPixelBufferLockBaseAddress(px, .readOnly)
@@ -182,6 +181,12 @@ func clip(_ name: String, _ rep: Int, _ area: CGRect, length: Double = 2.6, _ st
   s.startCapture { e in bad = e; sem.signal() }
   _ = sem.wait(timeout: .now() + 10)
   if let bad { note("\(name): the recording did not start: \(bad)"); return }
+  // A still screen sends only its first picture, so wait for that one: it is "before".
+  for _ in 0..<40 {
+    rec.lock.lock(); let n = rec.frames.count; rec.lock.unlock()
+    if n > 0 { break }
+    wait(0.05)
+  }
   wait(0.4)
   let t0 = now()
   var log: [[String: Any]] = []
@@ -506,11 +511,11 @@ func everything() {
         click(dp); wait(1.5)
         for i in 1...REPS {
           move(h.mid); wait(0.9)
-          clip("sheet", i, around(sheet, 50, 50), length: 3.2, [
+          clip("sheet", i, around(sheet, 50, 50), length: 4.2, [
             (0.3, "open", { down(h.mid) }), (0.36, "open-let-go", { up(h.mid) }),
-            (1.5, "move", { move(dp) }), (1.8, "close", { down(dp) }), (1.86, "close-let-go", { up(dp) }),
+            (2.2, "move", { move(dp) }), (2.6, "close", { down(dp) }), (2.66, "close-let-go", { up(dp) }),
           ])
-          wait(0.8)
+          wait(1.5)
         }
       } else { note("settings: the sheet's Done button was not found") }
     } else { note("settings: no Hot Corners button found") }
