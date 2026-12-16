@@ -11,11 +11,13 @@ import AppKit
 import ApplicationServices
 import ImageIO
 import ScreenCaptureKit
+import SwiftUI
 import UniformTypeIdentifiers
 
 let out = CommandLine.arguments.count > 1 ? CommandLine.arguments[1] : "."
 let only = CommandLine.arguments.count > 2 ? Set(CommandLine.arguments[2].split(separator: ",").map(String.init)) : []
-let REPS = 5
+// The short runs film each thing 3 times: there are many of them.
+let REPS = only.isEmpty ? 5 : 3
 var notes: [String] = []
 func note(_ s: String) { print(s); fflush(stdout); notes.append(s) }
 
@@ -290,6 +292,40 @@ func slide(to x: CGFloat, _ dur: Double, _ curve: CAMediaTimingFunctionName) {
   }
 }
 
+
+// ---- glass buttons and a search box in our own window, from small to big (part=ring)
+struct LabRow: View {
+  let blue = Color(.sRGB, red: 0, green: 0.35, blue: 1)
+  let sizes: [(CGFloat, CGFloat)] = [(24, 24), (28, 28), (36, 36), (44, 44), (90, 28), (110, 36), (130, 44)]
+  var body: some View {
+    ZStack(alignment: .topLeading) {
+      Color(.sRGB, white: 0.82)
+      ForEach(0..<2) { r in
+        ForEach(sizes.indices, id: \.self) { i in
+          let (w, h) = sizes[i]
+          Rectangle().fill(.white).frame(width: 8, height: 8).frame(width: w, height: h)
+            .glassEffect(r == 0 ? .regular.tint(blue).interactive() : .regular.interactive(), in: .capsule)
+            .position(x: LAB_X[i], y: r == 0 ? 60 : 150)
+        }
+      }
+      Button {} label: { Text("Post a Job") }.buttonStyle(.glassProminent).controlSize(.extraLarge).position(x: 120, y: 240)
+      Button {} label: { Text("Post a Job") }.buttonStyle(.glass).controlSize(.extraLarge).position(x: 300, y: 240)
+    }.frame(width: 860, height: 300)
+  }
+}
+let LAB_X: [CGFloat] = [50, 120, 200, 290, 400, 540, 720]
+var labWin: NSWindow!
+func lab(_ look: NSAppearance.Name) {
+  DispatchQueue.main.sync {
+    labWin = NSWindow(contentRect: NSRect(x: 60, y: 300, width: 860, height: 300), styleMask: [.borderless], backing: .buffered, defer: false)
+    labWin.appearance = NSAppearance(named: look)
+    labWin.level = .floating
+    labWin.contentView = NSHostingView(rootView: LabRow())
+    labWin.orderFrontRegardless()
+  }
+  wait(2)
+}
+
 /// GitHub's Mac ships with Reduce Motion and Reduce Transparency ON, which swaps Apple's
 /// real movements for plain jumps (2026-12-15 run). Switch both off, as on a new Mac.
 func realMotion() {
@@ -357,6 +393,73 @@ func everything() {
       }
     }
     DispatchQueue.main.sync { squareWin.orderOut(nil) }
+  }
+
+
+  // The ring round a search box: how it grows in, where it sits, how it leaves.
+  scene("ring") {
+    for look in ["light", "dark"] {
+      let p = Process()
+      p.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+      p.arguments = ["-e", "tell application \"System Events\" to tell appearance preferences to set dark mode to \(look == "dark")"]
+      try? p.run(); p.waitUntilExit(); wait(3)
+      func film(_ name: String, _ field: CGRect, _ close: @escaping () -> Void, wide: CGFloat = 24) {
+        let at = CGPoint(x: field.midX, y: field.midY)
+        for i in 1...REPS {
+          move(at); wait(0.9)
+          clip("\(name)-\(look)", i, around(field, wide, 22), length: 3.2, [(0.3, "open", { down(at) }), (0.36, "open-let-go", { up(at) }), (1.9, "close", close)])
+          wait(1)
+        }
+        click(at); wait(1.2); photo("ring-\(name)-\(look)"); close(); wait(0.8)
+      }
+      open(["x-apple.systempreferences:com.apple.Desktop-Settings.extension"]); wait(8)
+      if let app = appElement("com.apple.systempreferences"), let w = window(app) {
+        place(w, CGRect(x: 40, y: 40, width: 760, height: 660))
+        let t = tree(app); dump("ring-settings-\(look)", t)
+        if let f = t.first(where: { $0.sub == "AXSearchField" && $0.frame.width > 100 }) {
+          film("settings-search", f.frame, { click(CGPoint(x: 560, y: 64)) })
+        } else { note("ring: System Settings has no search box") }
+      }
+      NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.systempreferences").forEach { $0.terminate() }
+      open(["-a", "Finder", NSHomeDirectory()]); wait(4)
+      if let app = appElement("com.apple.finder"), let w = window(app) {
+        place(w, CGRect(x: 20, y: 60, width: 980, height: 560))
+        let t = tree(app); dump("ring-finder-\(look)", t)
+        if let f = t.first(where: { $0.sub == "AXSearchField" }) {
+          film("finder-search", CGRect(x: f.frame.maxX - 250, y: f.frame.minY, width: 250, height: f.frame.height), { key(ESC); wait(0.1); key(ESC) })
+        } else { note("ring: Finder has no search box") }
+      }
+      open(["-a", "Safari", "about:blank"]); wait(8)
+      if let app = appElement("com.apple.Safari"), let w = window(app) {
+        place(w, CGRect(x: 20, y: 60, width: 980, height: 560))
+        let t = tree(app); dump("ring-safari-\(look)", t)
+        if let f = t.first(where: { $0.role == "AXTextField" && $0.frame.width > 150 }) {
+          film("safari-address", f.frame, { click(CGPoint(x: 500, y: 420)) }, wide: 90)
+        } else { note("ring: Safari has no address box") }
+      }
+      NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.Safari").forEach { $0.terminate() }
+    }
+  }
+
+  scene("lab") {
+    for look in [NSAppearance.Name.aqua, .darkAqua] {
+      let tag = look == .aqua ? "light" : "dark"
+      lab(look)
+      photo("lab-\(tag)")
+      let top = CGFloat(display.height) - 600
+      let away = CGPoint(x: 60 + 430, y: top + 285)
+      for (r, kind) in ["tint", "clear"].enumerated() {
+        for (i, name) in ["24", "28", "36", "44", "90x28", "110x36", "130x44"].enumerated() {
+          let c = CGPoint(x: 60 + LAB_X[i], y: top + (r == 0 ? 60 : 150))
+          let w = [24, 28, 36, 44, 90, 110, 130][i] as CGFloat, h = [24, 28, 36, 44, 28, 36, 44][i] as CGFloat
+          press("lab-\(kind)-\(name)-\(tag)", CGRect(x: c.x - w / 2, y: c.y - h / 2, width: w, height: h), away: away, pad: 18)
+        }
+      }
+      for (i, name) in ["prominent", "glass"].enumerated() {
+        press("lab-button-\(name)-\(tag)", CGRect(x: 60 + (i == 0 ? 120 : 300) - 60, y: top + 240 - 20, width: 120, height: 40), away: away, pad: 16)
+      }
+      DispatchQueue.main.sync { labWin.orderOut(nil) }
+    }
   }
 
   scene("finder") {

@@ -8,7 +8,7 @@
 #   node scripts/device-tests/publish.mjs --run measure -f part=glass
 #   node scripts/device-tests/publish.mjs --run measure -f part=ios-apps
 #   node scripts/device-tests/publish.mjs --run measure -f part=ios-press
-#   node scripts/device-tests/publish.mjs --run measure -f part=vision
+#   node scripts/device-tests/publish.mjs --run measure -f image=xcode-27 -f part=ring
 #
 # It runs in the PUBLIC repo ATK-Nation/acj-device-tests, where GitHub bills no
 # minutes for a Mac. Start by hand only: no push, pull_request or schedule
@@ -24,7 +24,7 @@ on:
         required: false
         default: "macos-26"
       part:
-        description: "all (controls, menus, apps), messages (Messages bubbles), tooltip (help tag), caret (text box caret and selection over time), calendar (Calendar app), calendar-fix (its drags, Week clicks and search again), glass (Apple's coloured Liquid Glass on an iPhone), ios-apps (real iPhone apps), controls (real apps and dialogs: where Apple uses big or small buttons and boxes), symbols (SF Symbols centring, numbers only), icon-text (icon size next to text, numbers only), sidebar (is a picked sidebar row bold), toolbar (top bar, search box and the buttons in and beside it), motion (films how controls move) or capsule (the exact curve of Apple's pill shapes, numbers only)"
+        description: "all (controls, menus, apps), messages (Messages bubbles), tooltip (help tag), caret (text box caret and selection over time), calendar (Calendar app), calendar-fix (its drags, Week clicks and search again), glass (Apple's coloured Liquid Glass on an iPhone), ios-apps (real iPhone apps), controls (real apps and dialogs: where Apple uses big or small buttons and boxes), symbols (SF Symbols centring, numbers only), icon-text (icon size next to text, numbers only), sidebar (is a picked sidebar row bold), toolbar (top bar, search box and the buttons in and beside it), motion (films how controls move), ring (films the ring round a search box and presses on glass buttons), ios-press (films presses on iPhone glass) or capsule (the exact curve of Apple's pill shapes, numbers only)"
         required: false
         default: "all"
 
@@ -41,7 +41,7 @@ jobs:
         with:
           node-version: 24
       - run: |
-          if [ "$PART" = "messages" ]; then node scripts/mac-measure/messages.mjs; elif [ "$PART" = "sidebar" ]; then node scripts/mac-measure/sidebar.mjs; elif [ "$PART" = "toolbar" ]; then node scripts/mac-measure/toolbar.mjs; elif [ "$PART" = "symbols" ]; then node scripts/mac-measure/symbols.mjs; elif [ "$PART" = "icon-text" ]; then node scripts/mac-measure/icon-text.mjs; elif [ "$PART" = "tooltip" ]; then node scripts/mac-measure/tooltip.mjs; elif [ "$PART" = "caret" ]; then node scripts/mac-measure/caret.mjs; elif [ "$PART" = "calendar" ]; then node scripts/mac-measure/calendar.mjs; elif [ "$PART" = "calendar-fix" ]; then node scripts/mac-measure/calendar.mjs fix; elif [ "$PART" = "controls" ]; then node scripts/mac-measure/controls.mjs; elif [ "$PART" = "glass" ]; then node scripts/mac-measure/glass.mjs; elif [ "$PART" = "ios-apps" ]; then node scripts/mac-measure/ios-apps.mjs; elif [ "$PART" = "vision" ]; then node scripts/mac-measure/vision.mjs; elif [ "$PART" = "capsule" ]; then node scripts/mac-measure/capsule.mjs; elif [ "$PART" = "ios-press" ]; then node scripts/mac-measure/ios-press.mjs; elif [ "$PART" = "motion" ]; then node scripts/mac-measure/motion.mjs; else node scripts/mac-measure/run.mjs; fi
+          if [ "$PART" = "messages" ]; then node scripts/mac-measure/messages.mjs; elif [ "$PART" = "sidebar" ]; then node scripts/mac-measure/sidebar.mjs; elif [ "$PART" = "toolbar" ]; then node scripts/mac-measure/toolbar.mjs; elif [ "$PART" = "symbols" ]; then node scripts/mac-measure/symbols.mjs; elif [ "$PART" = "icon-text" ]; then node scripts/mac-measure/icon-text.mjs; elif [ "$PART" = "tooltip" ]; then node scripts/mac-measure/tooltip.mjs; elif [ "$PART" = "caret" ]; then node scripts/mac-measure/caret.mjs; elif [ "$PART" = "calendar" ]; then node scripts/mac-measure/calendar.mjs; elif [ "$PART" = "calendar-fix" ]; then node scripts/mac-measure/calendar.mjs fix; elif [ "$PART" = "controls" ]; then node scripts/mac-measure/controls.mjs; elif [ "$PART" = "glass" ]; then node scripts/mac-measure/glass.mjs; elif [ "$PART" = "ios-apps" ]; then node scripts/mac-measure/ios-apps.mjs; elif [ "$PART" = "vision" ]; then node scripts/mac-measure/vision.mjs; elif [ "$PART" = "capsule" ]; then node scripts/mac-measure/capsule.mjs; elif [ "$PART" = "motion" ]; then node scripts/mac-measure/motion.mjs; elif [ "$PART" = "ring" ]; then node scripts/mac-measure/motion.mjs ring,lab; elif [ "$PART" = "ios-press" ]; then node scripts/mac-measure/ios-press.mjs; else node scripts/mac-measure/run.mjs; fi
         env:
           PART: ${{ inputs.part }}
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

@@ -59,5 +59,5 @@ camera.kill("SIGINT");
 await done;
 for (const m of r.all.matchAll(/^.*(?:error: .*|Test Case .*(?:passed|failed).*|PRESS .*)$/gm)) note(m[0].trim().slice(0, 220));
 if (!existsSync(film)) fail("no film was made");
-if (!/PRESS plain44 tap/.test(r.all)) fail("the presses did not all run");
+if (!/PRESS all done/.test(r.all)) fail("the presses did not all run");
 write("ios-press.mp4 is the film. Read it on the laptop: python scripts/mac-measure/ios-press/read.py <film>");
