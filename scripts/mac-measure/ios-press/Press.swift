@@ -4,28 +4,151 @@ import SwiftUI
 // they grow, whether they lean to the finger, and how they come back (Andy, 2026-12-15:
 // on the iPhone a pressed button "gets bigger", as if "sucked towards your finger").
 // The bar at the top is black while a finger is down; its length says where the finger is.
+// -scene small: buttons from 28 to 44 tall, as small as ours (Andy: "it has to be like
+//   1-for-1 from small to big, like it scales correctly").
+// -scene over: glass with no colour, over our own page colours, to read the colour a press
+//   turns it ("the color in the frosted glass" looked wrong on our page). -look light|dark.
+let args = UserDefaults.standard
+let scene = args.string(forKey: "scene") ?? "small"
+let look: ColorScheme = args.string(forKey: "look") == "dark" ? .dark : .light
+func hex(_ v: UInt32) -> Color {
+  Color(.sRGB, red: Double((v >> 16) & 255) / 255, green: Double((v >> 8) & 255) / 255, blue: Double(v & 255) / 255)
+}
+let SMALL: [(CGFloat, CGFloat, CGFloat, CGFloat)] = [
+  (28, 28, 80, 180), (32, 32, 200, 180), (36, 36, 320, 180), (40, 40, 80, 300), (44, 44, 200, 300),
+  (64, 28, 320, 300), (90, 32, 100, 420), (108, 40, 290, 420), (130, 44, 120, 540), (220, 40, 201, 660),
+]
+// Our dark page and card, our light page and card, then strong colours.
+let OVER: [UInt32] = [0x17130F, 0x26211C, 0xFFFFFF, 0xF4F1EE, 0xFF7A45, 0x2BC48A, 0x2F6BFF, 0x000000]
+
+// -scene menu: Apple's own menu growing out of a round "..." button, near the bottom (it opens
+//   up) and near the top (it opens down). -scene kinds: the same page behind Apple's regular and
+//   clear glass, big and small, with a slider and a switcher to hold.
+struct Stripes: View {
+  var body: some View {
+    ZStack {
+      LinearGradient(colors: [hex(0xFF7A45), hex(0xFFC62E), hex(0x2BD09A), hex(0x2F8BFF), hex(0x9B3DFF)], startPoint: .topLeading, endPoint: .bottomTrailing)
+      Canvas { c, size in
+        for i in 0..<40 {
+          var line = Path()
+          let x = CGFloat(i) * 44 - 600
+          line.move(to: CGPoint(x: x, y: size.height)); line.addLine(to: CGPoint(x: x + 500, y: 0))
+          c.stroke(line, with: .color(.white.opacity(0.3)), lineWidth: 14)
+        }
+      }
+    }
+  }
+}
+struct Dots: View {
+  var body: some View {
+    Menu {
+      Button("Pin Chat", systemImage: "pin") {}
+      Button("Share Profile", systemImage: "square.and.arrow.up") {}
+      Button("Report", systemImage: "flag") {}
+      Button("Delete", systemImage: "trash", role: .destructive) {}
+    } label: { Image(systemName: "ellipsis").frame(width: 24, height: 30) }
+    .buttonStyle(.glass).buttonBorderShape(.circle)
+  }
+}
+struct MenuLab: View {
+  var body: some View {
+    ZStack(alignment: .topLeading) {
+      Stripes()
+      Dots().position(x: 350, y: 160)
+      Dots().position(x: 350, y: 700)
+    }
+    .frame(width: 402, height: 874).ignoresSafeArea().statusBarHidden().preferredColorScheme(look)
+  }
+}
+struct KindsLab: View {
+  @State var rate = 0.5
+  @State var tab = 0
+  var body: some View {
+    ZStack(alignment: .topLeading) {
+      Stripes()
+      Color.clear.frame(width: 180, height: 180).glassEffect(.regular, in: .rect(cornerRadius: 30)).position(x: 102, y: 200)
+      Color.clear.frame(width: 180, height: 180).glassEffect(.clear, in: .rect(cornerRadius: 30)).position(x: 300, y: 200)
+      Color.clear.frame(width: 180, height: 56).glassEffect(.regular, in: .capsule).position(x: 102, y: 340)
+      Color.clear.frame(width: 180, height: 56).glassEffect(.clear, in: .capsule).position(x: 300, y: 340)
+      Color.clear.frame(width: 44, height: 44).glassEffect(.regular, in: .circle).position(x: 102, y: 420)
+      Color.clear.frame(width: 44, height: 44).glassEffect(.clear, in: .circle).position(x: 300, y: 420)
+      Slider(value: $rate).frame(width: 320).position(x: 201, y: 540)
+      Picker("", selection: $tab) { Text("Jobs").tag(0); Text("Builders").tag(1); Text("Messages").tag(2) }.pickerStyle(.segmented).frame(width: 320).position(x: 201, y: 640)
+    }
+    .frame(width: 402, height: 874).ignoresSafeArea().statusBarHidden().preferredColorScheme(look)
+  }
+}
+
+// -scene tone: do Apple's bars turn light or dark with the page under them? The page moves
+//   by itself, one full-screen colour every 4 seconds. Apple's own top buttons and tab bar, then
+//   glass in our sizes: a full-width bar, a floating bar, a button, and a menu-size panel.
+let PAGES = ["white", "black", "ourDark", "ourLight", "colour", "cards", "black", "half", "white"]
+struct ToneLab: View {
+  @State var at: Int? = 0
+  let tick = Timer.publish(every: 4, on: .main, in: .common).autoconnect()
+  @ViewBuilder func page(_ name: String) -> some View {
+    switch name {
+    case "white": Color.white
+    case "black": Color.black
+    case "ourDark": hex(0x17130F)
+    case "ourLight": hex(0xF4F1EE)
+    case "colour": Stripes()
+    case "half": HStack(spacing: 0) { Color.white; Color.black }
+    default: ZStack { Stripes(); VStack(spacing: 14) { ForEach(0..<9, id: \.self) { _ in RoundedRectangle(cornerRadius: 14).fill(.white).frame(height: 84).padding(.horizontal, 14) } } }
+    }
+  }
+  var body: some View {
+    TabView {
+      Tab("Jobs", systemImage: "briefcase") {
+        NavigationStack {
+          ScrollView {
+            VStack(spacing: 0) { ForEach(PAGES.indices, id: \.self) { i in page(PAGES[i]).frame(width: 402, height: 874).clipped().id(i) } }.scrollTargetLayout()
+          }
+          .scrollPosition(id: $at, anchor: .top).scrollIndicators(.hidden).ignoresSafeArea()
+          .overlay(alignment: .topLeading) {
+            ZStack(alignment: .topLeading) {
+              Color.clear
+              Text("Full Width   Jobs   Builders").frame(width: 402, height: 64).glassEffect(.regular, in: .rect).position(x: 201, y: 170)
+              Text("Floating   Jobs   Builders").frame(width: 374, height: 52).glassEffect(.regular, in: .capsule).position(x: 201, y: 250)
+              Image(systemName: "bell").frame(width: 44, height: 44).glassEffect(.regular, in: .circle).position(x: 60, y: 320)
+              Text("Post").frame(width: 120, height: 44).glassEffect(.regular, in: .capsule).position(x: 190, y: 320)
+              Text("Blur Bar").frame(width: 402, height: 50).background(.regularMaterial).position(x: 201, y: 390)
+              VStack(alignment: .leading, spacing: 20) { Text("Dashboard"); Text("My Jobs"); Text("Log Out") }.frame(width: 250, height: 220).glassEffect(.regular, in: .rect(cornerRadius: 30)).position(x: 201, y: 550)
+            }.frame(width: 402, height: 874).ignoresSafeArea().allowsHitTesting(false)
+          }
+          .toolbar { ToolbarItem(placement: .topBarLeading) { Button("Back", systemImage: "chevron.left") {} }; ToolbarItem(placement: .topBarTrailing) { Button("More", systemImage: "ellipsis") {} } }
+        }
+      }
+      Tab("Builders", systemImage: "person") { Color.white }
+      Tab("Inbox", systemImage: "tray") { Color.white }
+    }
+    .preferredColorScheme(look)
+    .onReceive(tick) { _ in withAnimation(.linear(duration: 1)) { at = min((at ?? 0) + 1, PAGES.count - 1) } }
+  }
+}
+
 struct Lab: View {
   @State private var finger: CGPoint?
   let blue = Color(.sRGB, red: 0, green: 0.35, blue: 1)
-  let mark = Color.white
 
-  func piece(_ w: CGFloat, _ h: CGFloat, _ glass: Glass) -> some View {
-    Rectangle().fill(mark).frame(width: 12, height: 12).frame(width: w, height: h).glassEffect(glass, in: .capsule)
+  func piece(_ w: CGFloat, _ h: CGFloat, _ glass: Glass, _ mark: Color = .white) -> some View {
+    Rectangle().fill(mark).frame(width: h * 0.3, height: h * 0.3).frame(width: w, height: h).glassEffect(glass, in: .capsule)
   }
   var body: some View {
     ZStack(alignment: .topLeading) {
-      Color(.sRGB, white: 0.82)
-      // Clear glass needs something behind it, or its edge cannot be seen.
-      piece(44, 44, .regular.tint(blue).interactive()).position(x: 100, y: 200)
-      piece(130, 44, .regular.tint(blue).interactive()).position(x: 280, y: 200)
-      piece(320, 50, .regular.tint(blue).interactive()).position(x: 201, y: 340)
-      Button {} label: { Rectangle().fill(mark).frame(width: 12, height: 12).frame(width: 22, height: 26) }
-        .buttonStyle(.glassProminent).buttonBorderShape(.circle).tint(blue).position(x: 100, y: 480)
-      Button {} label: { Rectangle().fill(mark).frame(width: 12, height: 12).frame(width: 100, height: 26) }
-        .buttonStyle(.glassProminent).tint(blue).position(x: 280, y: 480)
-      piece(70, 70, .regular.tint(blue).interactive()).position(x: 100, y: 630)
-      Rectangle().fill(.black).frame(width: 300, height: 160).position(x: 280, y: 640)
-      piece(44, 44, .regular.interactive()).position(x: 280, y: 640)
+      if scene == "small" {
+        Color(.sRGB, white: 0.82)
+        ForEach(SMALL.indices, id: \.self) { i in
+          piece(SMALL[i].0, SMALL[i].1, .regular.tint(blue).interactive()).position(x: SMALL[i].2, y: SMALL[i].3)
+        }
+      } else {
+        Color(.sRGB, white: 0.5)
+        ForEach(OVER.indices, id: \.self) { i in
+          hex(OVER[i]).frame(width: 402, height: 88).position(x: 201, y: 144 + CGFloat(i) * 88)
+          piece(40, 40, .regular.interactive(), .clear).position(x: 80, y: 144 + CGFloat(i) * 88)
+          piece(140, 40, .regular.interactive(), .clear).position(x: 260, y: 144 + CGFloat(i) * 88)
+        }
+      }
       Rectangle().fill(finger == nil ? Color.white : .black).frame(width: finger.map { max(4, $0.x) } ?? 402, height: 10).position(x: (finger.map { max(4, $0.x) } ?? 402) / 2, y: 90)
     }
     .frame(width: 402, height: 874)
@@ -33,10 +156,11 @@ struct Lab: View {
     .contentShape(Rectangle())
     .simultaneousGesture(DragGesture(minimumDistance: 0, coordinateSpace: .global).onChanged { finger = $0.location }.onEnded { _ in finger = nil })
     .statusBarHidden()
+    .preferredColorScheme(look)
   }
 }
 
 @main
 struct PressLab: App {
-  var body: some Scene { WindowGroup { Lab() } }
+  var body: some Scene { WindowGroup { if scene == "tone" { ToneLab() } else if scene == "menu" { MenuLab() } else if scene == "kinds" { KindsLab() } else { Lab() } } }
 }

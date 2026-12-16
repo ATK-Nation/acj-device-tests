@@ -1,32 +1,79 @@
 import XCTest
 
-// Presses each piece 4 ways: the middle, its left edge, held and dragged away, and a tap.
+// Presses every piece of Press.swift: held in the middle, then a quick tap. The long ones
+// near one end too. Then the plain glass over 8 page colours, in light and dark.
 final class PressTest: XCTestCase {
-  func testPresses() {
+  func start(_ scene: String, _ look: String) -> (CGFloat, CGFloat) -> XCUICoordinate {
     let app = XCUIApplication()
+    app.launchArguments = ["-scene", scene, "-look", look]
     app.launch()
     Thread.sleep(forTimeInterval: 3)
     let zero = app.coordinate(withNormalizedOffset: .zero)
-    func at(_ x: CGFloat, _ y: CGFloat) -> XCUICoordinate { zero.withOffset(CGVector(dx: x, dy: y)) }
-    let pieces: [(String, CGFloat, CGFloat, CGFloat)] = [
-      ("round44", 100, 200, 44), ("wide130", 280, 200, 130), ("wide320", 201, 340, 320),
-      ("button-round", 100, 480, 44), ("button-wide", 280, 480, 130), ("round70", 100, 630, 70), ("plain44", 280, 640, 44),
-    ]
+    let at: (CGFloat, CGFloat) -> XCUICoordinate = { zero.withOffset(CGVector(dx: $0, dy: $1)) }
     // The film starts late: the first press of the first run was not in it.
-    at(201, 840).tap()
-    Thread.sleep(forTimeInterval: 4)
-    for (name, x, y, w) in pieces {
-      for (how, go) in [
-        ("middle", { at(x, y).press(forDuration: 1.2) }),
-        ("edge", { at(x - w / 2 + 6, y).press(forDuration: 1.2) }),
-        ("right", { at(x, y).press(forDuration: 0.5, thenDragTo: at(x + 60, y), withVelocity: 200, thenHoldForDuration: 0.8) }),
-        ("down", { at(x, y).press(forDuration: 0.5, thenDragTo: at(x, y + 60), withVelocity: 200, thenHoldForDuration: 0.8) }),
-        ("tap", { at(x, y).tap() }),
-      ] as [(String, () -> Void)] {
-        print("PRESS \(name) \(how)")
-        go()
-        Thread.sleep(forTimeInterval: 1.2)
-      }
+    at(201, 858).tap()
+    Thread.sleep(forTimeInterval: 3)
+    return at
+  }
+  func testPresses() {
+    for look in ["light", "dark"] {
+      print("PRESS tone \(look)")
+      let app = XCUIApplication()
+      app.launchArguments = ["-scene", "tone", "-look", look]
+      app.launch()
+      Thread.sleep(forTimeInterval: 40)
     }
+    print("PRESS all done")
+  }
+  /// Pulls from one point to another slowly, with the finger held at both ends.
+  func pull(_ app: XCUIApplication, _ a: (CGFloat, CGFloat), _ b: (CGFloat, CGFloat)) {
+    let zero = app.coordinate(withNormalizedOffset: .zero)
+    zero.withOffset(CGVector(dx: a.0, dy: a.1)).press(forDuration: 0.8, thenDragTo: zero.withOffset(CGVector(dx: b.0, dy: b.1)), withVelocity: 90, thenHoldForDuration: 1.2)
+    Thread.sleep(forTimeInterval: 2.5)
+  }
+  func tap(_ app: XCUIApplication, _ names: [String]) -> Bool {
+    for s in names {
+      let b = app.buttons.matching(NSPredicate(format: "label ==[c] %@ OR identifier ==[c] %@", s, s)).firstMatch
+      if b.waitForExistence(timeout: 3), b.isHittable { b.tap(); Thread.sleep(forTimeInterval: 2); print("PRESS tapped \(s)"); return true }
+    }
+    print("PRESS none of \(names): \(app.buttons.allElementsBoundByIndex.prefix(30).map { $0.label })")
+    return false
+  }
+  /// Apple's own crop box in Photos: its corners and sides pulled, then the photo moved.
+  func testCrop() {
+    let app = XCUIApplication(bundleIdentifier: "com.apple.mobileslideshow")
+    app.launch()
+    Thread.sleep(forTimeInterval: 3)
+    let board = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+    for s in ["Don’t Allow", "Continue", "Not Now"] {
+      for a in [app, board] { let b = a.buttons[s].firstMatch; if b.exists { b.tap(); Thread.sleep(forTimeInterval: 2) } }
+    }
+    print("PRESS crop start")
+    app.images.matching(NSPredicate(format: "label BEGINSWITH[c] 'Photo'")).element(boundBy: 2).tap()
+    Thread.sleep(forTimeInterval: 2)
+    _ = tap(app, ["Edit", "Adjust"])
+    _ = tap(app, ["Crop"])
+    let zero = app.coordinate(withNormalizedOffset: .zero)
+    _ = zero
+    for e in app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS[c] 'crop' OR identifier CONTAINS[c] 'crop'")).allElementsBoundByIndex.prefix(12) { print("PRESS crop part \(e.label) \(e.identifier) \(e.frame)") }
+    let box = app.descendants(matching: .any).matching(NSPredicate(format: "identifier CONTAINS[c] 'crop'")).firstMatch
+    print("PRESS crop box \(box.exists ? "\(box.frame)" : "unknown")")
+    for (a, b) in [((385, 300), (300, 360)), ((20, 560), (90, 500)), ((200, 430), (150, 400))] as [((CGFloat, CGFloat), (CGFloat, CGFloat))] { pull(app, a, b) }
+    print("PRESS crop done")
+  }
+  /// The screenshot editor: the Mac takes the screenshot when it reads "shoot now".
+  func testShot() {
+    let app = XCUIApplication()
+    app.launchArguments = ["-scene", "menu", "-look", "light"]
+    app.launch()
+    Thread.sleep(forTimeInterval: 2)
+    print("PRESS shoot now")
+    Thread.sleep(forTimeInterval: 6)
+    let board = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+    print("PRESS editor buttons \(board.buttons.allElementsBoundByIndex.prefix(30).map { "\($0.label) \($0.frame)" })")
+    pull(board, (60, 130), (130, 220))
+    pull(board, (201, 130), (201, 260))
+    pull(board, (340, 700), (270, 600))
+    print("PRESS shot done")
   }
 }
