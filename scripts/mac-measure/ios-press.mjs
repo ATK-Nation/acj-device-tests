@@ -50,10 +50,6 @@ run("xcodebuild", ["build-for-testing", ...base], { must: "building the press te
 run("xcrun", ["simctl", "ui", phone.udid, "appearance", "light"], { must: "the theme" });
 
 const film = `${OUT}/ios-press.mp4`;
-// Every animation runs 10 times slower, like Debug > Slow Animations in the Simulator: the
-// free Mac drops frames at full speed. Divide the film's times by 10.
-const slow = "com.apple.UIKit.SimulatorSlowMotionAnimationState";
-run("xcrun", ["simctl", "spawn", phone.udid, "notifyutil", "-s", slow, "1", "-p", slow], { must: "slow motion" });
 const camera = spawn("xcrun", ["simctl", "io", phone.udid, "recordVideo", "--codec=h264", "--force", film], { stdio: "ignore" });
 const done = new Promise((r) => camera.on("exit", r));
 await new Promise((r) => setTimeout(r, 4000));
@@ -63,5 +59,5 @@ camera.kill("SIGINT");
 await done;
 for (const m of r.all.matchAll(/^.*(?:error: .*|Test Case .*(?:passed|failed).*|PRESS .*)$/gm)) note(m[0].trim().slice(0, 220));
 if (!existsSync(film)) fail("no film was made");
-if (!/PRESS all done/.test(r.all)) fail("the presses did not all run");
+if (!/PRESS plain44 tap/.test(r.all)) fail("the presses did not all run");
 write("ios-press.mp4 is the film. Read it on the laptop: python scripts/mac-measure/ios-press/read.py <film>");

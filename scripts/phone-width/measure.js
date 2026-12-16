@@ -3,14 +3,14 @@
 // scripts/check-phone-width.mjs. Rules: docs/phone-width.md.
 //
 // Returns { width, pageWidth, sideways, wrapped, pillWraps, clipped, smallTaps, smallFields, stretched,
-//           nameFlush, contrastFail, lowContrast, sizeMismatch }.
+//           nameFlush, contrastFail, lowContrast, sizeMismatch, knobGap }.
 // Measure at a real phone width (about 390px). A page measured while skeletons
 // are still showing measures the skeleton, so wait for content first.
 (() => {
   // The phone width asked for. A phone browser widens its own viewport to fit
   // a page that is too wide, so innerWidth alone would hide exactly that bug.
   const W = window.__PHONE_WIDTH || window.innerWidth;
-  const out = { url: location.pathname, width: W, pageWidth: Math.max(document.documentElement.scrollWidth, window.innerWidth), sideways: [], wrapped: [], pillWraps: [], clipped: [], smallTaps: [], smallFields: [], stretched: [], nameFlush: [], contrastFail: [], lowContrast: [], sizeMismatch: [] };
+  const out = { url: location.pathname, width: W, pageWidth: Math.max(document.documentElement.scrollWidth, window.innerWidth), sideways: [], wrapped: [], pillWraps: [], clipped: [], smallTaps: [], smallFields: [], stretched: [], nameFlush: [], contrastFail: [], lowContrast: [], sizeMismatch: [], knobGap: [] };
   const shown = (el) => {
     const s = getComputedStyle(el);
     if (s.display === "none" || s.visibility === "hidden" || +s.opacity === 0) return false;
@@ -327,6 +327,37 @@
     }
   }
 
-  for (const k of ["sideways", "wrapped", "pillWraps", "clipped", "smallTaps", "smallFields", "stretched", "nameFlush", "contrastFail", "lowContrast", "sizeMismatch"]) out[k] = [...new Set(out[k])].slice(0, 25);
+  // THE SWITCH GAP IS MATH, not a look (Andy, 2026-12-14: "the math has to check out
+  // ... if we ever change designs at any size it should be able to do the math").
+  // A sliding knob sits height / 20 in on every side, never under 2: Apple's Mac
+  // switch (Wi-Fi, 20 tall) and iPhone switch (31) both use 2, ours (40) too, and a
+  // 60 switch gets 3. docs/corners.md "A pill inside a pill fits". The knob's corner then
+  // follows (inner radius = outer radius - gap) because both are full pills.
+  for (const t of document.querySelectorAll(".slide-track")) {
+    if (!shown(t)) continue;
+    const k = t.querySelector(".thumb-raised");
+    if (!k) continue;
+    const tb = t.getBoundingClientRect(), ts = getComputedStyle(t), ks = getComputedStyle(k), kb = k.getBoundingClientRect();
+    if (kb.width < 1) continue;
+    const line = parseFloat(ts.borderTopWidth) || 0;
+    const inner = tb.height - 2 * line;
+    const want = Math.max(2, Math.round(inner / 20));
+    const top = kb.top + parseFloat(ks.borderTopWidth) - (tb.top + line);
+    const bottom = tb.bottom - line - (kb.bottom - parseFloat(ks.borderBottomWidth));
+    // The knob's clear border is the gap's own drawing on every side it has one.
+    const kl = kb.left + parseFloat(ks.borderLeftWidth), kr = kb.right - parseFloat(ks.borderRightWidth);
+    // Only the end options meet the track: the first on the left, the last on
+    // the right. Every picked option is covered exactly, middle ones too.
+    const opts = [...t.querySelectorAll(":scope > [data-seg]")].map((o) => o.getBoundingClientRect());
+    const at = opts.findIndex((o) => (kl + kr) / 2 >= o.left && (kl + kr) / 2 <= o.right);
+    const sides = [];
+    if (at <= 0) sides.push(kl - (tb.left + line));
+    if (at === opts.length - 1) sides.push(tb.right - line - kr);
+    const off = [top, bottom, ...sides].filter((g) => Math.abs(g - want) > 0.6);
+    if (off.length) out.knobGap.push(`${label(t)}: knob ${[top, bottom, ...sides].map((g) => g.toFixed(1)).join(" / ")} from a ${Math.round(inner)} track, wants ${want} on every side`);
+    else if (at >= 0 && Math.max(Math.abs(kl - opts[at].left), Math.abs(kr - opts[at].right)) > 0.6) out.knobGap.push(`${label(t)}: knob ${(kr - kl).toFixed(1)} wide on an option ${opts[at].width.toFixed(1)} wide`);
+  }
+
+  for (const k of ["sideways", "wrapped", "pillWraps", "clipped", "smallTaps", "smallFields", "stretched", "nameFlush", "contrastFail", "lowContrast", "sizeMismatch", "knobGap"]) out[k] = [...new Set(out[k])].slice(0, 25);
   return out;
 })()

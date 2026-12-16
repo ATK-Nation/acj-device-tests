@@ -57,6 +57,11 @@ func signIn() -> Bool {
     let inSheet = t.filter { f in sheet.map { $0.insetBy(dx: -4, dy: -4).contains(f.mid) } ?? true }
     let boxes = inSheet.filter { ["AXTextField", "AXSecureTextField", "AXComboBox"].contains($0.role) && $0.frame.width > 60 }
     let words = inSheet.filter { $0.role == "AXStaticText" || $0.role == "AXHeading" }
+    // The page after sign-in: "Mail Privacy Protection" wants a pick before Continue works.
+    if let pick = t.first(where: { $0.label.contains("MAIL_PRIVACY_PROTECTION_ENABLE") }) {
+
+      click(pick.mid); wait(1.5)
+    }
     for (i, b) in boxes.enumerated() {
       // Its label is its own name, or the nearest words left of it or above it.
       let near = words.filter { w in
@@ -133,12 +138,22 @@ func everything() {
   func bar(_ s: String, _ t: [Found]) -> Found? { t.first { ["AXButton", "AXCheckBox", "AXMenuButton"].contains($0.role) && $0.frame.minY < big.minY + 54 && $0.label.components(separatedBy: " | ").contains(s) } }
 
   // Open a message: how the list row and the reading side look.
-  if let all = cat("All Mail", t) { click(all.mid); wait(2); t = look("03-all-mail") }
+  // The last pill slides off the edge of the column, so press the part of it that shows.
+  func shown(_ b: Found) -> CGPoint { CGPoint(x: min(b.mid.x, list.maxX - 8), y: b.mid.y) }
+  if let all = cat("All Mail", t) {
+    let strip = CGRect(x: list.minX - 4, y: all.frame.minY - 12, width: list.width + 8, height: all.frame.height + 24)
+    move(shown(all)); wait(1)
+    clip("pill-hidden-one", 1, strip, [(0.3, "down", { down(shown(all)) }), (0.9, "up", { up(shown(all)) })])
+    wait(3); t = look("03-all-mail")
+  }
   if let r = row(0, t) {
     move(r.mid); wait(1.2); photo("row-hover")
     clip("row-click", 1, cut(list, 4), [(0.3, "down", { down(r.mid) }), (0.5, "up", { up(r.mid) })])
     wait(2); t = look("04-message-open")
     move(away); wait(1); photo("05-message-open-no-pointer")
+    // Pointing at the message itself: Mail shows small buttons on it only then.
+    move(CGPoint(x: list.maxX + 400, y: big.minY + 100)); wait(1.2); look("06-message-hover")
+    if let r3 = row(3, t) { click(r3.mid); wait(2); look("07-another-message") }
   } else { note("no message rows: \(t.filter { $0.role == "AXRow" }.count) rows") }
 
   // Every button in the top bar: hover film, tip, and the press.
@@ -170,8 +185,9 @@ func everything() {
     t = tree(app, 2500)
     guard let b = cat(s, t) else { note("pill \(s) not found"); continue }
     let strip = CGRect(x: list.minX - 4, y: b.frame.minY - 12, width: list.width + 8, height: b.frame.height + 24)
-    move(b.mid); wait(1.2); photo("pill-hover-\(s)")
-    for i in 1...1 { clip("pill-\(s.replacingOccurrences(of: " ", with: "-"))", i, strip, [(0.3, "down", { down(b.mid) }), (0.9, "up", { up(b.mid) })]) }
+    let at = shown(b)
+    move(at); wait(1.2); photo("pill-hover-\(s)")
+    for i in 1...1 { clip("pill-\(s.replacingOccurrences(of: " ", with: "-"))", i, strip, [(0.3, "down", { down(at) }), (0.9, "up", { up(at) })]) }
     move(away); wait(1.2)
     look("pill-\(s)")
   }
@@ -205,7 +221,7 @@ func everything() {
   for p in ["fern", "bram", "odette", "ivo", "news", "orders", "rail"] { type(p + "@" + "HOST_NAME" + ","); wait(0.5) }
   wait(1); look("compose-many-people")
   key(TAB); wait(0.4); key(TAB); wait(0.4)
-  type("A subject that is much too long for one line, so we can see if it goes to the right or down to a second line in the box"); wait(1)
+  type("A subject that is much too long for one line, so we can see if it goes to the right or down to a second line in the box, with some more words on the end of it"); wait(1)
   look("compose-long-subject")
   key(TAB); wait(0.5); type("Words in the message itself go down to the next line when they reach the edge, and the window does not grow."); wait(1)
   look("compose-words")
@@ -232,6 +248,7 @@ func everything() {
 
   // The same screens in dark.
   theme(true)
+  if let r = row(0, tree(app, 2500)) { click(r.mid); wait(2) }
   move(away); wait(1); look("dark-main")
   if let s = tree(app, 2500).first(where: { $0.sub == "AXSearchField" }) { click(s.mid); wait(1); type("New York trip"); wait(3); look("dark-search"); key(ESC); wait(1); key(ESC) }
   key(45, [.maskCommand]); wait(3); look("dark-compose")
