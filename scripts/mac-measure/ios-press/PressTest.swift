@@ -43,14 +43,15 @@ final class PressTest: XCTestCase {
   func testCrop() {
     let app = XCUIApplication(bundleIdentifier: "com.apple.mobileslideshow")
     app.launch()
-    Thread.sleep(forTimeInterval: 3)
     let board = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+    _ = board.buttons["Don’t Allow"].firstMatch.waitForExistence(timeout: 25)
     for s in ["Don’t Allow", "Continue", "Not Now"] {
       for a in [app, board] { let b = a.buttons[s].firstMatch; if b.exists { b.tap(); Thread.sleep(forTimeInterval: 2) } }
     }
     print("PRESS crop start")
-    app.images.matching(NSPredicate(format: "label BEGINSWITH[c] 'Photo'")).element(boundBy: 2).tap()
-    Thread.sleep(forTimeInterval: 2)
+    let first = app.coordinate(withNormalizedOffset: .zero)
+    first.withOffset(CGVector(dx: 335, dy: 340)).tap()
+    Thread.sleep(forTimeInterval: 3)
     _ = tap(app, ["Edit", "Adjust"])
     _ = tap(app, ["Crop"])
     let zero = app.coordinate(withNormalizedOffset: .zero)
@@ -70,6 +71,7 @@ final class PressTest: XCTestCase {
     print("PRESS shoot now")
     Thread.sleep(forTimeInterval: 6)
     let board = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+    print("PRESS front \(board.debugDescription.split(separator: "\n").filter { $0.contains("label:") }.prefix(40).joined(separator: " / ").prefix(800))")
     print("PRESS editor buttons \(board.buttons.allElementsBoundByIndex.prefix(30).map { "\($0.label) \($0.frame)" })")
     pull(board, (60, 130), (130, 220))
     pull(board, (201, 130), (201, 260))
