@@ -91,8 +91,12 @@ func signIn() -> Bool {
       hit = after.first { f in f.role == "AXButton" && f.frame.width > 30 && (sheet.map { $0.contains(f.mid) } ?? true) && (attr(f.el, kAXEnabledAttribute) as? Bool ?? true) && f.label.components(separatedBy: " | ").contains(want) }
     }
     if let hit { note("sign-in \(round): pressed \(hit.label)"); click(hit.mid) } else {
-      note("sign-in \(round): no named button, so Return. Buttons: \(after.filter { $0.role == "AXButton" && (sheet?.contains($0.mid) ?? true) }.map { $0.label }.joined(separator: " / "))")
-      key(RETURN)
+      note("sign-in \(round): no button can be pressed. Sheet: \(after.filter { sheet?.contains($0.mid) ?? true }.map { "\($0.role) \($0.label)" }.joined(separator: " / ").prefix(700))")
+      // The other way in: "choose from a list", then "Other Mail Account".
+      let inside = after.filter { f in sheet.map { $0.contains(f.mid) } ?? true }
+      if let other = inside.first(where: { $0.label.contains("Other Mail") }) { click(other.mid); wait(1); key(RETURN) }
+      else if let link = inside.first(where: { $0.role == "AXLink" }) { click(CGPoint(x: link.frame.minX + 60, y: link.frame.maxY - 8)) }
+      else { key(RETURN) }
     }
     wait(boxes.isEmpty ? 5 : 14)
   }

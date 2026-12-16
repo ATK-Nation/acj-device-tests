@@ -8,7 +8,7 @@
 //
 // Mail shows nothing without an account, so this starts GreenMail, a free test mail
 // server, on that same throwaway Mac. Every person and message is made up, every address
-// ends in mail.test (a name that can never exist), and nothing is ever sent outside it.
+// ends in mail.example.com (a name set aside for tests; here it means this same Mac), and nothing is ever sent outside it.
 // Exit 0: filmed. Exit 2: COULD NOT CHECK, with the cause.
 import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -38,7 +38,8 @@ const tryRun = (what, cmd, args, ms) => {
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // ---- 1. the mail server
-const HOST = "mail.test";
+// example.com is set aside for tests. Mail refuses an address ending in .test (2026-12-16).
+const HOST = "mail.example.com";
 const at = (who) => [who, HOST].join("@");
 const ME = at("zelda");
 const PASS = "pretend-1234";
