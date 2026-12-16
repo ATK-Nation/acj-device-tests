@@ -18,12 +18,16 @@ final class Lab: UIViewController {
     super.viewDidAppear(animated)
     view.backgroundColor = .white
     out("handle \(dlopen("/System/Library/PrivateFrameworks/ChatKit.framework/ChatKit", RTLD_NOW) != nil)")
-    var n: UInt32 = 0
-    if let all = objc_copyClassNamesForImage("/System/Library/PrivateFrameworks/ChatKit.framework/ChatKit", &n) {
-      for i in 0..<Int(n) { let s = String(cString: all[i]); if s.contains("Typing") { out("class \(s)") } }
+    // Only ChatKit's own names: turning every class in the phone into text crashed the app (2026-12-16).
+    var names = ["CKTypingIndicatorLayer", "CKTypingView", "CKTypingIndicatorView"]
+    if let first = names.lazy.compactMap({ NSClassFromString($0) }).first, let image = class_getImageName(first) {
+      out("image \(String(cString: image))")
+      var n: UInt32 = 0
+      if let all = objc_copyClassNamesForImage(image, &n) {
+        for i in 0..<Int(n) { let s = String(cString: all[i]); if s.contains("Typing"), !names.contains(s) { names.append(s) } }
+      }
     }
-    let names = Array(Set(objc_getClassListNames().filter { $0.contains("TypingIndicator") || $0.contains("CKTypingView") })).sorted()
-    for s in names { guard let c = NSClassFromString(s) else { continue }; describe(s, c) }
+    for s in names { if let c = NSClassFromString(s) { describe(s, c) } else { out("MISSING \(s)") } }
     guard let c = NSClassFromString("CKTypingIndicatorLayer") as? CALayer.Type else { out("MISSING CKTypingIndicatorLayer"); return finish() }
     let layer = c.init()
     var size = CGSize(width: 80, height: 60)
@@ -95,12 +99,6 @@ final class Lab: UIViewController {
     if let l = class_copyMethodList(object_getClass(c), &n) { for i in 0..<Int(n) { k.append("+" + NSStringFromSelector(method_getName(l[i]))) } }
     out("about \(s) < \(class_getSuperclass(c).map(NSStringFromClass) ?? "-"): \((k + m).prefix(60).joined(separator: " "))")
   }
-}
-
-func objc_getClassListNames() -> [String] {
-  var n: UInt32 = 0
-  guard let l = objc_copyClassList(&n) else { return [] }
-  return (0..<Int(n)).map { NSStringFromClass(l[$0]) }
 }
 
 @main

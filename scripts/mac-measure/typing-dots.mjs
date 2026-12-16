@@ -52,4 +52,8 @@ writeFileSync(`${OUT}/typing-dots.txt`, log);
 const lines = log.split(/\r?\n/).filter((l) => l.startsWith("DOTS ") && !l.startsWith("DOTS f "));
 writeFileSync(`${OUT}/summary.md`, `# Typing dots\n\n${phone.name}, iOS ${phones[0].v.join(".")}\n\n\`\`\`\n${lines.join("\n")}\n\`\`\`\n`);
 console.log(lines.join("\n"));
+if (!/DOTS END/.test(log)) {
+  const why = run("sh", ["-c", "ls -t ~/Library/Logs/DiagnosticReports/Dots* 2>/dev/null | head -1 | xargs cat"]);
+  if (why) writeFileSync(`${OUT}/typing-dots-crash.txt`, why);
+}
 if (!/DOTS END/.test(log)) fail(`the app did not finish: ${log.slice(-1500)}`);
