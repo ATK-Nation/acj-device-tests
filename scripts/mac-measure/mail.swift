@@ -58,9 +58,9 @@ func signIn() -> Bool {
     let boxes = inSheet.filter { ["AXTextField", "AXSecureTextField", "AXComboBox"].contains($0.role) && $0.frame.width > 60 }
     let words = inSheet.filter { $0.role == "AXStaticText" || $0.role == "AXHeading" }
     // The page after sign-in: "Mail Privacy Protection" wants a pick before Continue works.
-    if let pick = t.filter({ $0.label.contains("Protect Mail activity") && $0.frame.width > 0 }).min(by: { $0.frame.width < $1.frame.width }) {
-      let round = t.first { $0.role == "AXRadioButton" && abs($0.mid.y - pick.mid.y) < 45 }
-      click(round?.mid ?? pick.mid); wait(1.5)
+    if let pick = t.first(where: { $0.label.contains("MAIL_PRIVACY_PROTECTION_ENABLE") }) {
+
+      click(pick.mid); wait(1.5)
     }
     for (i, b) in boxes.enumerated() {
       // Its label is its own name, or the nearest words left of it or above it.
