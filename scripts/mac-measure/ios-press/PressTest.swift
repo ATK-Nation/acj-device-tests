@@ -53,7 +53,7 @@ final class PressTest: XCTestCase {
     first.withOffset(CGVector(dx: 335, dy: 340)).tap()
     Thread.sleep(forTimeInterval: 3)
     _ = tap(app, ["Edit", "Adjust"])
-    _ = tap(app, ["Crop"])
+    _ = tap(app, ["Crop and Rotate", "Crop"])
     let zero = app.coordinate(withNormalizedOffset: .zero)
     _ = zero
     for e in app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS[c] 'crop' OR identifier CONTAINS[c] 'crop'")).allElementsBoundByIndex.prefix(12) { print("PRESS crop part \(e.label) \(e.identifier) \(e.frame)") }

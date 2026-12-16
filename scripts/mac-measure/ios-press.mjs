@@ -59,9 +59,6 @@ const done = new Promise((r) => camera.on("exit", r));
 await new Promise((r) => setTimeout(r, 4000));
 const r = run("xcodebuild", ["test-without-building", ...base, "-only-testing:PressTest/PressTest/testCrop"], { ms: 900_000, cwd: DIR });
 run("xcrun", ["simctl", "io", phone.udid, "screenshot", `${OUT}/ios-press-rest.png`]);
-// Filmed apart: the crop box a new screenshot opens with.
-const camera2 = spawn("xcrun", ["simctl", "io", phone.udid, "recordVideo", "--codec=h264", "--force", `${OUT}/ios-shot.mp4`], { stdio: "ignore" });
-const done2 = new Promise((r3) => camera2.on("exit", r3));
 // The screenshot editor opens from the Simulator's own menu, while the test waits.
 run("open", ["-a", "Simulator"]);
 await new Promise((r2) => setTimeout(r2, 8000));
@@ -74,6 +71,7 @@ await new Promise((over) => {
     if (shot || !said.includes("PRESS shoot now")) return;
     shot = true;
     const menu = run("osascript", ["-e", 'tell application "System Events" to tell process "Simulator" to click menu item "Trigger Screenshot" of menu 1 of menu bar item "Device" of menu bar 1'], { ms: 20_000 });
+    spawn("bash", ["-c", `for i in $(seq 10 45); do xcrun simctl io ${phone.udid} screenshot ${OUT}/shot-$i.png; done`], { stdio: "ignore" });
     note(`screenshot menu: ${menu.ok ? "clicked" : menu.all.trim().slice(0, 300)}`);
   });
   const stop = setTimeout(() => t.kill(), 240_000);
@@ -86,8 +84,6 @@ await new Promise((over) => {
 camera.kill("SIGINT");
 await done;
 for (const m of r.all.matchAll(/^.*(?:error: .*|Test Case .*(?:passed|failed).*|PRESS .*)$/gm)) note(m[0].trim().slice(0, 900));
-camera2.kill("SIGINT");
-await done2;
 if (!existsSync(film)) fail("no film was made");
 if (!/PRESS crop done/.test(r.all)) fail("the presses did not all run");
 write("ios-press.mp4 is the film. Read it on the laptop: python scripts/mac-measure/ios-press/read.py <film>");
