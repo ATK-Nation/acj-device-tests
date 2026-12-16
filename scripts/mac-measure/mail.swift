@@ -6,6 +6,9 @@ func type(_ s: String) {
   for ch in s {
     for d in [true, false] {
       let e = CGEvent(keyboardEventSource: nil, virtualKey: 0, keyDown: d)
+      // Without this the Command key of an earlier Select All still counts as held, and the
+      // "." of an address becomes Command-period, which is Cancel (2026-12-16).
+      e?.flags = []
       var u = Array(String(ch).utf16)
       e?.keyboardSetUnicodeString(stringLength: u.count, unicodeString: &u)
       e?.post(tap: .cghidEventTap)
@@ -70,10 +73,18 @@ func signIn() -> Bool {
       else if boxes.count == 1 { v = me }
       note("sign-in \(round): box \(i) [\(l.prefix(60))] gets \(v == "PASS_WORD" ? "the password" : v.isEmpty ? "nothing" : v)")
       if v.isEmpty { continue }
-      click(b.mid); wait(0.3); key(0, [.maskCommand]); wait(0.15); type(v); wait(0.3)
+      click(b.mid); wait(0.4)
+      if let old = attr(b.el, kAXValueAttribute) as? String, !old.isEmpty { key(0, [.maskCommand]); wait(0.15); key(DELETE); wait(0.2) }
+      type(v); wait(0.4)
+      let got = attr(b.el, kAXValueAttribute) as? String ?? ""
+      if got.count != v.count {
+        note("sign-in \(round): box \(i) took \(got.count) of \(v.count) letters by typing, so its words were set directly")
+        AXUIElementSetAttributeValue(b.el, kAXValueAttribute as CFString, v as CFString); wait(0.4)
+      }
     }
     wait(1)
-    let after = tree(app, 2500)
+    if NSRunningApplication.runningApplications(withBundleIdentifier: MAIL).isEmpty { note("sign-in \(round): Mail closed while typing"); continue }
+    let after = look(String(format: "signin-%02d-typed", round))
     let labels = ["Sign In", "Continue", "Next", "Connect", "Done", "Add", "Save", "OK"]
     var hit: Found?
     for want in labels where hit == nil {
