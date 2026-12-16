@@ -131,9 +131,9 @@ func everything() {
   place(w, big)
   var t = look("01-first")
   if let b = find(t, ["AXButton"], "Try Categories") { click(b.mid); wait(4); t = look("02-categories-on") }
-  let list = t.first { $0.role == "AXTable" }?.frame ?? CGRect(x: 260, y: 160, width: 350, height: 500)
+  var list = t.first { $0.role == "AXTable" }?.frame ?? CGRect(x: 260, y: 160, width: 350, height: 500)
   let away = CGPoint(x: big.maxX - 200, y: big.maxY - 120)
-  func row(_ i: Int, _ t: [Found]) -> Found? { let r = t.filter { $0.role == "AXRow" && list.contains($0.mid) && $0.frame.height > 30 }; return i < r.count ? r[i] : nil }
+  func row(_ i: Int, _ t: [Found]) -> Found? { let r = t.filter { $0.role == "AXRow" && $0.frame.minX > big.minX + 150 && $0.frame.minY > big.minY + 100 && $0.frame.maxY < big.maxY && $0.frame.height > 60 }; return i < r.count ? r[i] : nil }
   func cat(_ s: String, _ t: [Found]) -> Found? { t.first { $0.role == "AXButton" && $0.label.contains(s) && $0.frame.minY < big.minY + 110 && $0.frame.height > 20 } }
   func bar(_ s: String, _ t: [Found]) -> Found? { t.first { ["AXButton", "AXCheckBox", "AXMenuButton"].contains($0.role) && $0.frame.minY < big.minY + 54 && $0.label.components(separatedBy: " | ").contains(s) } }
 
@@ -146,6 +146,17 @@ func everything() {
     clip("pill-hidden-one", 1, strip, [(0.3, "down", { down(shown(all)) }), (0.9, "up", { up(shown(all)) })])
     wait(3); t = look("03-all-mail")
   }
+  // Mail fetches slowly on a new account: ask it to, and wait for the first message.
+  key(45, [.maskCommand, .maskShift])
+  for i in 0..<60 {
+    if let tb = tree(app, 3000).first(where: { $0.role == "AXTable" && $0.label.contains("messageList") }) { list = tb.frame }
+    t = tree(app, 3000)
+    if t.contains(where: { $0.label.contains("addressLabel") }) { note("messages showed after \(i * 5) s"); break }
+    if i % 8 == 7 { key(45, [.maskCommand, .maskShift]) }
+    wait(5)
+  }
+  list.size.height = min(list.height, big.maxY - list.minY)
+  wait(2); t = look("03-messages")
   if let r = row(0, t) {
     move(r.mid); wait(1.2); photo("row-hover")
     clip("row-click", 1, cut(list, 4), [(0.3, "down", { down(r.mid) }), (0.5, "up", { up(r.mid) })])
