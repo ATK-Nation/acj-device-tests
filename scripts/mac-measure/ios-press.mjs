@@ -5,7 +5,7 @@
 // films; ios-press/read.py reads the film on the laptop (a reader in Swift crashed there).
 // Exit 0: filmed. Exit 2: COULD NOT CHECK, with the cause.
 import { spawn, spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 const OUT = resolve("mac-measure-output");
@@ -50,21 +50,14 @@ run("xcodebuild", ["build-for-testing", ...base], { must: "building the press te
 run("xcrun", ["simctl", "ui", phone.udid, "appearance", "light"], { must: "the theme" });
 
 const film = `${OUT}/ios-press.mp4`;
-// "1" runs every animation 10 times slower, like Debug > Slow Animations in the Simulator.
-// Full speed here: the stretch comes from speed, so slow motion hides it.
-const slow = "com.apple.UIKit.SimulatorSlowMotionAnimationState";
-run("xcrun", ["simctl", "spawn", phone.udid, "notifyutil", "-s", slow, "0", "-p", slow], { must: "slow motion" });
 const camera = spawn("xcrun", ["simctl", "io", phone.udid, "recordVideo", "--codec=h264", "--force", film], { stdio: "ignore" });
 const done = new Promise((r) => camera.on("exit", r));
 await new Promise((r) => setTimeout(r, 4000));
-const r = run("xcodebuild", ["test-without-building", ...base, "-only-testing:PressTest/PressTest/testThrows"], { ms: 900_000, cwd: DIR });
+const r = run("xcodebuild", ["test-without-building", ...base], { ms: 900_000, cwd: DIR });
 run("xcrun", ["simctl", "io", phone.udid, "screenshot", `${OUT}/ios-press-rest.png`]);
-const home = run("xcrun", ["simctl", "get_app_container", phone.udid, (/PRODUCT_BUNDLE_IDENTIFIER: *(\S+)/.exec(readFileSync(`${DIR}/project.yml`, "utf8")) ?? [])[1] ?? "unknown", "data"]);
-if (home.ok && existsSync(`${home.text.trim()}/Documents/spy.txt`)) copyFileSync(`${home.text.trim()}/Documents/spy.txt`, `${OUT}/spy.txt`);
-else note(`no spy file: ${home.all.trim().slice(0, 300)}`);
 camera.kill("SIGINT");
 await done;
-for (const m of r.all.matchAll(/^.*(?:error: .*|Test Case .*(?:passed|failed).*|PRESS .*)$/gm)) note(m[0].trim().slice(0, 900));
+for (const m of r.all.matchAll(/^.*(?:error: .*|Test Case .*(?:passed|failed).*|PRESS .*)$/gm)) note(m[0].trim().slice(0, 220));
 if (!existsSync(film)) fail("no film was made");
-if (!/PRESS throws done/.test(r.all)) fail("the presses did not all run");
+if (!/PRESS plain44 tap/.test(r.all)) fail("the presses did not all run");
 write("ios-press.mp4 is the film. Read it on the laptop: python scripts/mac-measure/ios-press/read.py <film>");
