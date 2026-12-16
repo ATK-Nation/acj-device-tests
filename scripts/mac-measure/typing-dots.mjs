@@ -36,19 +36,25 @@ run("xcrun", ["--sdk", "iphonesimulator", "swiftc", "-parse-as-library", "-sdk",
 writeFileSync(`${APP}/Info.plist`, `<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>CFBundleIdentifier</key><string>com.example.dots</string><key>CFBundleExecutable</key><string>Dots</string><key>CFBundleName</key><string>Dots</string><key>CFBundlePackageType</key><string>APPL</string><key>CFBundleVersion</key><string>1</string><key>CFBundleShortVersionString</key><string>1</string><key>MinimumOSVersion</key><string>26.0</string><key>UILaunchScreen</key><dict/></dict></plist>`);
 run("codesign", ["-s", "-", "--force", APP], "signing the app");
 run("xcrun", ["simctl", "install", phone.udid, APP], "installing the app");
-const film = `${OUT}/typing-dots.mp4`;
-const camera = spawn("xcrun", ["simctl", "io", phone.udid, "recordVideo", "--codec=h264", "--force", film], { stdio: "ignore" });
-const filmed = new Promise((r) => camera.on("exit", r));
-await new Promise((r) => setTimeout(r, 4000));
-const app = spawn("xcrun", ["simctl", "launch", "--console-pty", "--terminate-running-process", phone.udid, "com.example.dots"]);
 let log = "";
-for (const s of [app.stdout, app.stderr]) s.on("data", (d) => (log += d));
-for (let i = 0; i < 60 && !/DOTS END/.test(log); i++) await new Promise((r) => setTimeout(r, 1000));
-run("xcrun", ["simctl", "io", phone.udid, "screenshot", `${OUT}/typing-dots.png`]);
-camera.kill("SIGINT");
-await filmed;
-app.kill();
-writeFileSync(`${OUT}/typing-dots.txt`, log);
+for (const look of ["light", "dark"]) {
+  run("xcrun", ["simctl", "ui", phone.udid, "appearance", look], `turning on ${look} mode`);
+  const name = look === "light" ? "typing-dots" : "typing-dots-dark";
+  const camera = spawn("xcrun", ["simctl", "io", phone.udid, "recordVideo", "--codec=h264", "--force", `${OUT}/${name}.mp4`], { stdio: "ignore" });
+  const filmed = new Promise((r) => camera.on("exit", r));
+  await new Promise((r) => setTimeout(r, 4000));
+  const app = spawn("xcrun", ["simctl", "launch", "--console-pty", "--terminate-running-process", phone.udid, "com.example.dots"]);
+  let said = "";
+  for (const s of [app.stdout, app.stderr]) s.on("data", (d) => (said += d));
+  for (let i = 0; i < 60 && !/DOTS END/.test(said); i++) await new Promise((r) => setTimeout(r, 1000));
+  run("xcrun", ["simctl", "io", phone.udid, "screenshot", `${OUT}/${name}.png`]);
+  camera.kill("SIGINT");
+  await filmed;
+  app.kill();
+  writeFileSync(`${OUT}/${name}.txt`, said);
+  log = /DOTS END/.test(log) || !log ? `${log}DOTS look ${look}\n${said}` : log;
+  if (!/DOTS END/.test(said)) { log = said; break; }
+}
 const lines = log.split(/\r?\n/).filter((l) => l.startsWith("DOTS ") && !l.startsWith("DOTS f "));
 writeFileSync(`${OUT}/summary.md`, `# Typing dots\n\n${phone.name}, iOS ${phones[0].v.join(".")}\n\n\`\`\`\n${lines.join("\n")}\n\`\`\`\n`);
 console.log(lines.join("\n"));

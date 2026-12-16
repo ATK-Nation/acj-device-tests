@@ -16,7 +16,7 @@ final class Lab: UIViewController {
 
   override func viewDidAppear(_ animated: Bool) {
     super.viewDidAppear(animated)
-    view.backgroundColor = .white
+    view.backgroundColor = .systemBackground
     out("handle \(dlopen("/System/Library/PrivateFrameworks/ChatKit.framework/ChatKit", RTLD_NOW) != nil)")
     // Only ChatKit's own names: turning every class in the phone into text crashed the app (2026-12-16).
     var names = ["CKTypingIndicatorLayer", "CKTypingView", "CKTypingIndicatorView"]
@@ -37,6 +37,7 @@ final class Lab: UIViewController {
       size = unsafeBitCast(method_getImplementation(m), to: F.self)(c, sel)
       out("defaultSize \(num(size.width)) \(num(size.height))")
     }
+    if layer.responds(to: NSSelectorFromString("setTraitCollection:")) { layer.perform(NSSelectorFromString("setTraitCollection:"), with: traitCollection) }
     layer.frame = CGRect(x: 60, y: 200, width: size.width, height: size.height)
     view.layer.addSublayer(layer)
     layer.setNeedsLayout(); layer.layoutIfNeeded()
