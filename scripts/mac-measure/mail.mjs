@@ -98,7 +98,9 @@ async function imap() {
       sock.write(`${literal}\r\n`);
     }
     const a = await until(new RegExp(`^${tag} (OK|NO|BAD).*\\r\\n`, "m"));
-    if (!/ OK/.test(a)) console.log(`mail server: ${line.slice(0, 60)} -> ${a.trim()}`);
+    const ok = / OK/.test(a);
+    if (!ok) console.log(`mail server: ${line.slice(0, 60)} -> ${a.trim()}`);
+    return ok;
   };
   return { cmd, end: () => sock.end() };
 }
@@ -135,7 +137,13 @@ const MAIL = [
 ];
 const DOT = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
 const box = await imap();
-await box.cmd(`LOGIN "${ME}" "${PASS}"`);
+// The server answers a moment before it has loaded its user, so ask again until it has.
+let inside = false;
+for (let i = 0; i < 20 && !inside; i++) {
+  inside = await box.cmd(`LOGIN "${ME}" "${PASS}"`);
+  if (!inside) await sleep(500);
+}
+if (!inside) fail("the mail server never let its own user in (see server.log)");
 for (const f of ["Sent", "Drafts", "Trash", "Junk", "Archive", "Trips", "Receipts"]) await box.cmd(`CREATE "${f}"`);
 for (const [i, [ago, who, name, subject, body, read, file, replyTo]] of MAIL.entries()) {
   const s = stamp(ago);
