@@ -9,6 +9,11 @@
 // Run by mac-measure.yml with -f part=controls. Start it with
 //   pnpm device-tests:run measure -f image=xcode-27 -f part=controls
 //
+// `controls.mjs pills` (-f part=pills, 2026-12-15) opens the apps that show TAGS, small
+// chips and things that appear on hover instead, and pictures each one with the pointer
+// away and on it. Andy: "study why they do it first ... where a pill should be big, where
+// a pill should be small, where the hover button should be big or small".
+//
 // It never signs in and never types into a real account. It never sends an Apple Event to
 // the app itself (that makes macOS ask for permission, and the question covers the window,
 // 2026-12-07): apps open with `open`, keys go through System Events.
@@ -16,6 +21,7 @@
 
 import { execFile } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
 
@@ -90,11 +96,56 @@ const STEPS = [
   { name: "passwords", proc: "Passwords", open: ["-a", "Passwords"] },
 ];
 
+// --- The pills run ---
+const PILLS = process.argv[2] === "pills";
+const MOUSE = resolve("scripts/mac-measure/mouse.js");
+const mouse = (...a) => text("osascript", ["-l", "JavaScript", MOUSE, ...a.map(String)]);
+const TAGGED = `${homedir()}/Desktop/Tag Test`;
+// Finder keeps a file's tags as a small property list on the file itself.
+const tagFile = (name, tags) =>
+  text("python3", ["-c", `
+import plistlib, subprocess, sys, pathlib
+p = pathlib.Path(sys.argv[1]); p.parent.mkdir(parents=True, exist_ok=True); p.write_text("A short file.")
+subprocess.run(["xattr", "-wx", "com.apple.metadata:_kMDItemUserTags", plistlib.dumps(sys.argv[2:], fmt=plistlib.FMT_BINARY).hex(), str(p)], check=True)`, `${TAGGED}/${name}`, ...tags]);
+const typeIn = async (proc, words) => {
+  await keys(proc, words);
+  await sleep(900);
+};
+const welcome = (proc) =>
+  text("osascript", ["-l", "JavaScript", "-e", `
+const p = Application("System Events").processes.byName(${JSON.stringify(proc)});
+let done = "none";
+function walk(e, d) { if (done !== "none" || d > 14) return; let r = ""; try { r = e.role(); } catch { return; }
+  if (r === "AXButton") { let n = ""; try { n = e.name() || e.description(); } catch {} if (["Continue", "Get Started", "Not Now"].includes(n)) { try { e.click(); done = n; } catch { done = "failed"; } return; } }
+  let k = []; try { k = e.uiElements(); } catch {} for (const c of k) walk(c, d + 1); }
+for (const w of p.windows()) walk(w, 0); done;`], 60_000);
+const TAB = 48;
+// \`hover\`: names (or roles) to rest the pointer on, each pictured.
+const PILL_STEPS = [
+  { name: "finder-tags", proc: "Finder", open: [TAGGED], before: async () => (await tagFile("Report.txt", ["Red\n6", "Design\n4", "Urgent"]), await tagFile("Budget.txt", ["Design\n4"]), await tagFile("Notes.txt", ["Red\n6"])), after: async () => keys("Finder", "2", "command down"), hover: ["Share", "Report.txt", "Documents"] },
+  { name: "finder-info-tags", proc: "Finder", open: ["-R", `${TAGGED}/Report.txt`], after: async () => keys("Finder", "i", "command down"), keepSize: true },
+  { name: "finder-search", proc: "Finder", open: [TAGGED], after: async () => (await keys("Finder", "f", "command down"), await sleep(1500), await typeIn("Finder", "tag:Design"), await sleep(2500)), hover: ["This Mac", "Save", "Tag Test", "\u201cTag Test\u201d"] },
+  { name: "save-tags", proc: "TextEdit", open: ["-a", "TextEdit"], after: async () => (await keyCode("TextEdit", RETURN), await sleep(1500), await keys("TextEdit", "n", "command down"), await sleep(1200), await keys("TextEdit", "s", "command down"), await sleep(2000), await keyCode("TextEdit", TAB), await typeIn("TextEdit", "Design,"), await typeIn("TextEdit", "Urgent,")), hover: ["Cancel", "Save"], keepSize: true },
+  { name: "notes-tags", proc: "Notes", open: ["-a", "Notes"], wait: 10000, after: async () => (note(`Notes welcome: ${await welcome("Notes")}`), await sleep(3000), await keys("Notes", "n", "command down"), await sleep(2000), await typeIn("Notes", "Weekend plans"), await keyCode("Notes", RETURN), await typeIn("Notes", "Pack for the trip #travel #family #food "), await sleep(2000)), hover: ["#travel", "travel", "All Tags"] },
+  { name: "reminders", proc: "Reminders", open: ["-a", "Reminders"], wait: 10000, after: async () => (note(`Reminders welcome: ${await welcome("Reminders")}`), await sleep(3000), await keys("Reminders", "n", "command down"), await sleep(1500), await typeIn("Reminders", "Buy milk"), await sleep(1500)), hover: ["Add Date", "Add Location", "Show Details"] },
+  { name: "safari-tabs", proc: "Safari", open: ["-a", "Safari", "https://www.apple.com/mac/"], wait: 12000, after: async () => (await keys("Safari", "t", "command down"), await sleep(3000)), hover: ["AXTab:0", "Share", "New Tab"] },
+  { name: "shortcuts-gallery", proc: "Shortcuts", open: ["shortcuts://gallery"], wait: 12000, after: async () => note(`Shortcuts welcome: ${await welcome("Shortcuts")}`), hover: ["Add", "See All"] },
+  { name: "shortcuts-new", proc: "Shortcuts", open: ["shortcuts://create-shortcut"], wait: 8000, hover: ["Categories", "Apps", "Suggestions"] },
+  { name: "maps-search", proc: "Maps", open: ["maps://?q=coffee&near=Cupertino"], wait: 14000, after: async () => note(`Maps welcome: ${await welcome("Maps")}`), hover: ["Directions"] },
+  { name: "maps-place", proc: "Maps", open: ["maps://?q=Apple+Park+Visitor+Center"], wait: 12000, hover: ["Directions", "Share", "Close"] },
+  { name: "stocks", proc: "Stocks", open: ["-a", "Stocks"], wait: 12000, after: async () => note(`Stocks welcome: ${await welcome("Stocks")}`) },
+  { name: "news", proc: "News", open: ["-a", "News"], wait: 12000, after: async () => note(`News welcome: ${await welcome("News")}`) },
+  { name: "podcasts", proc: "Podcasts", open: ["-a", "Podcasts"], wait: 12000, after: async () => note(`Podcasts welcome: ${await welcome("Podcasts")}`) },
+  { name: "weather", proc: "Weather", open: ["-a", "Weather"], wait: 10000, after: async () => note(`Weather welcome: ${await welcome("Weather")}`) },
+  { name: "journal", proc: "Journal", open: ["-a", "Journal"], wait: 10000, after: async () => note(`Journal welcome: ${await welcome("Journal")}`) },
+  { name: "settings-hover", proc: "System Settings", open: ["x-apple.systempreferences:com.apple.wifi-settings-extension"], hover: ["Help", "Go Back", "Ask to join networks", "Wi\u2011Fi"] },
+];
+
 const KINDS = ["AXButton", "AXTextField", "AXSearchField", "AXPopUpButton", "AXMenuButton", "AXComboBox", "AXCheckBox", "AXRadioButton", "AXTextArea", "AXSecureTextField"];
 const SKIP_SUB = /CloseButton|MinimizeButton|ZoomButton|FullScreenButton|Increment|Decrement/;
 const summary = ["# Apple's real controls: where they are big or small", ""];
 
-for (const s of STEPS) {
+for (const s of PILLS ? PILL_STEPS : STEPS) {
   if (s.before) await s.before();
   const opened = await text("open", s.open);
   if (opened.startsWith("FAILED")) {
@@ -117,6 +168,24 @@ for (const s of STEPS) {
   for (const e of rows) summary.push(`| ${e.role}${e.sub ? ` (${e.sub})` : ""} | ${String(e.name ?? e.desc ?? e.value ?? "").slice(0, 40).replace(/\|/g, "/")} | ${Math.round(e.size[0])} | ${Math.round(e.size[1])} | ${e.pos ? `${Math.round(e.pos[0])}, ${Math.round(e.pos[1])}` : ""} |`);
   summary.push("");
   note(`${s.name}: ${rows.length} controls read`);
+  // The pointer rests on each named thing; what changed between the 2 pictures is the hover.
+  for (const want of s.hover ?? []) {
+    const [role, at] = want.includes(":") ? want.split(":") : [];
+    const named = (e) => [e.name, e.desc, e.value].some((v) => String(v ?? "").trim() === want);
+    const hit = role ? els.filter((e) => e.role === role || e.sub === "AXTabButton" || e.role === "AXTabGroup")[Number(at)] : els.find((e) => named(e) && e.size?.[1] > 0 && e.size[1] < 90);
+    if (!hit?.pos) {
+      note(`${s.name}: nothing called "${want}" to point at`);
+      continue;
+    }
+    const [x, y] = [hit.pos[0] + hit.size[0] / 2, hit.pos[1] + hit.size[1] / 2];
+    await mouse("move", x, y);
+    await sleep(300);
+    await mouse("move", x + 1, y);
+    await sleep(900);
+    await shot(`hover-${s.name}-${want.replace(/[^a-z0-9]+/gi, "-").toLowerCase()}`);
+    note(`${s.name}: pointer on "${want}" at ${Math.round(x)}, ${Math.round(y)} (${hit.role} ${hit.size.map(Math.round).join(" x ")})`);
+  }
+  if (s.hover) await mouse("move", 1010, 400);
   if (s.after) await keyCode(s.proc, ESC);
 }
 

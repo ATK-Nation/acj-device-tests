@@ -1,8 +1,6 @@
 // Films how Apple's own apps move small controls (hover, press, switch, menu, sheet) on
 // GitHub's Mac, with the time of every frame. Started with
 //   pnpm device-tests:run measure -f image=xcode-27 -f part=motion
-// Only some scenes: node motion.mjs ring,lab (part=ring): the ring round a search box, and
-// presses on glass buttons from 24 to 44 tall.
 // The numbers are read from the saved frames on our PC afterwards:
 //   python scripts/mac-measure/motion-from-pictures.py <the saved mac-measure-output folder>
 // Read docs/mac-motion.md. Exit 0: filmed. Exit 2: COULD NOT CHECK, with the cause.
@@ -24,7 +22,7 @@ try {
   fail(`the Swift app did not build: ${e.message}`);
 }
 try {
-  execFileSync(`${OUT}/Motion`, [OUT, ...process.argv.slice(2)], { stdio: "inherit", timeout: 1_200_000 });
+  execFileSync(`${OUT}/Motion`, [OUT], { stdio: "inherit", timeout: 1_200_000 });
 } catch (e) {
   fail(`the Swift app did not finish: ${e.message}`);
 }

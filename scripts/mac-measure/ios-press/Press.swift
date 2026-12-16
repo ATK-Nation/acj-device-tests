@@ -4,45 +4,28 @@ import SwiftUI
 // they grow, whether they lean to the finger, and how they come back (Andy, 2026-12-15:
 // on the iPhone a pressed button "gets bigger", as if "sucked towards your finger").
 // The bar at the top is black while a finger is down; its length says where the finger is.
-// -scene small: buttons from 28 to 44 tall, as small as ours (Andy: "it has to be like
-//   1-for-1 from small to big, like it scales correctly").
-// -scene over: glass with no colour, over our own page colours, to read the colour a press
-//   turns it ("the color in the frosted glass" looked wrong on our page). -look light|dark.
-let args = UserDefaults.standard
-let scene = args.string(forKey: "scene") ?? "small"
-let look: ColorScheme = args.string(forKey: "look") == "dark" ? .dark : .light
-func hex(_ v: UInt32) -> Color {
-  Color(.sRGB, red: Double((v >> 16) & 255) / 255, green: Double((v >> 8) & 255) / 255, blue: Double(v & 255) / 255)
-}
-let SMALL: [(CGFloat, CGFloat, CGFloat, CGFloat)] = [
-  (28, 28, 80, 180), (32, 32, 200, 180), (36, 36, 320, 180), (40, 40, 80, 300), (44, 44, 200, 300),
-  (64, 28, 320, 300), (90, 32, 100, 420), (108, 40, 290, 420), (130, 44, 120, 540), (220, 40, 201, 660),
-]
-// Our dark page and card, our light page and card, then strong colours.
-let OVER: [UInt32] = [0x17130F, 0x26211C, 0xFFFFFF, 0xF4F1EE, 0xFF7A45, 0x2BC48A, 0x2F6BFF, 0x000000]
-
 struct Lab: View {
   @State private var finger: CGPoint?
   let blue = Color(.sRGB, red: 0, green: 0.35, blue: 1)
+  let mark = Color.white
 
-  func piece(_ w: CGFloat, _ h: CGFloat, _ glass: Glass, _ mark: Color = .white) -> some View {
-    Rectangle().fill(mark).frame(width: h * 0.3, height: h * 0.3).frame(width: w, height: h).glassEffect(glass, in: .capsule)
+  func piece(_ w: CGFloat, _ h: CGFloat, _ glass: Glass) -> some View {
+    Rectangle().fill(mark).frame(width: 12, height: 12).frame(width: w, height: h).glassEffect(glass, in: .capsule)
   }
   var body: some View {
     ZStack(alignment: .topLeading) {
-      if scene == "small" {
-        Color(.sRGB, white: 0.82)
-        ForEach(SMALL.indices, id: \.self) { i in
-          piece(SMALL[i].0, SMALL[i].1, .regular.tint(blue).interactive()).position(x: SMALL[i].2, y: SMALL[i].3)
-        }
-      } else {
-        Color(.sRGB, white: 0.5)
-        ForEach(OVER.indices, id: \.self) { i in
-          hex(OVER[i]).frame(width: 402, height: 88).position(x: 201, y: 144 + CGFloat(i) * 88)
-          piece(40, 40, .regular.interactive(), .clear).position(x: 80, y: 144 + CGFloat(i) * 88)
-          piece(140, 40, .regular.interactive(), .clear).position(x: 260, y: 144 + CGFloat(i) * 88)
-        }
-      }
+      Color(.sRGB, white: 0.82)
+      // Clear glass needs something behind it, or its edge cannot be seen.
+      piece(44, 44, .regular.tint(blue).interactive()).position(x: 100, y: 200)
+      piece(130, 44, .regular.tint(blue).interactive()).position(x: 280, y: 200)
+      piece(320, 50, .regular.tint(blue).interactive()).position(x: 201, y: 340)
+      Button {} label: { Rectangle().fill(mark).frame(width: 12, height: 12).frame(width: 22, height: 26) }
+        .buttonStyle(.glassProminent).buttonBorderShape(.circle).tint(blue).position(x: 100, y: 480)
+      Button {} label: { Rectangle().fill(mark).frame(width: 12, height: 12).frame(width: 100, height: 26) }
+        .buttonStyle(.glassProminent).tint(blue).position(x: 280, y: 480)
+      piece(70, 70, .regular.tint(blue).interactive()).position(x: 100, y: 630)
+      Rectangle().fill(.black).frame(width: 300, height: 160).position(x: 280, y: 640)
+      piece(44, 44, .regular.interactive()).position(x: 280, y: 640)
       Rectangle().fill(finger == nil ? Color.white : .black).frame(width: finger.map { max(4, $0.x) } ?? 402, height: 10).position(x: (finger.map { max(4, $0.x) } ?? 402) / 2, y: 90)
     }
     .frame(width: 402, height: 874)
@@ -50,7 +33,6 @@ struct Lab: View {
     .contentShape(Rectangle())
     .simultaneousGesture(DragGesture(minimumDistance: 0, coordinateSpace: .global).onChanged { finger = $0.location }.onEnded { _ in finger = nil })
     .statusBarHidden()
-    .preferredColorScheme(look)
   }
 }
 
