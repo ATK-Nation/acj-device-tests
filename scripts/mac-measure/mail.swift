@@ -146,9 +146,14 @@ func everything() {
     clip("pill-hidden-one", 1, strip, [(0.3, "down", { down(shown(all)) }), (0.9, "up", { up(shown(all)) })])
     wait(3); t = look("03-all-mail")
   }
+  // A new account's Inbox stays empty on screen until a search is opened and closed (2026-12-16).
+  if let f = t.first(where: { $0.sub == "AXSearchField" }) {
+    click(f.mid); wait(1); type("trip"); wait(4); key(RETURN); wait(2)
+    key(0, [.maskCommand]); key(DELETE); wait(1); key(ESC); wait(1); key(ESC); wait(3)
+  }
   // Mail fetches slowly on a new account: ask it to, and wait for the first message.
   key(45, [.maskCommand, .maskShift])
-  for i in 0..<60 {
+  for i in 0..<12 {
     if let tb = tree(app, 3000).first(where: { $0.role == "AXTable" && $0.label.contains("messageList") }) { list = tb.frame }
     t = tree(app, 3000)
     if t.contains(where: { $0.label.contains("addressLabel") }) { note("messages showed after \(i * 5) s"); break }
