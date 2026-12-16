@@ -39,6 +39,22 @@ final class PressTest: XCTestCase {
     print("PRESS none of \(names): \(app.buttons.allElementsBoundByIndex.prefix(30).map { $0.label })")
     return false
   }
+  /// A tap on every other tab: 1, 2 and 3 apart, both ways.
+  func testTabs() {
+    let app = XCUIApplication()
+    app.launchArguments = ["-scene", "tabs", "-look", "dark"]
+    app.launch()
+    Thread.sleep(forTimeInterval: 6)
+    let spots = ["Jobs", "Builders", "Messages", "Profile"].map { app.tabBars.buttons[$0].firstMatch.frame }
+    print("PRESS tab spots \(spots)")
+    let zero = app.coordinate(withNormalizedOffset: .zero)
+    for i in [0, 1, 2, 3, 0, 3, 2, 1, 0, 2, 0, 3, 1, 3, 0] {
+      print("PRESS tab \(i) \(Date().timeIntervalSince1970)")
+      zero.withOffset(CGVector(dx: spots[i].midX, dy: spots[i].midY)).tap()
+      Thread.sleep(forTimeInterval: 9)
+    }
+    print("PRESS tabs done")
+  }
   /// Apple's own crop box in Photos: its corners and sides pulled, then the photo moved.
   func testCrop() {
     let app = XCUIApplication(bundleIdentifier: "com.apple.mobileslideshow")

@@ -53,37 +53,15 @@ const film = `${OUT}/ios-press.mp4`;
 // Every animation runs 10 times slower, like Debug > Slow Animations in the Simulator: the
 // free Mac drops frames at full speed. Divide the film's times by 10.
 const slow = "com.apple.UIKit.SimulatorSlowMotionAnimationState";
-run("xcrun", ["simctl", "spawn", phone.udid, "notifyutil", "-s", slow, "0", "-p", slow], { must: "slow motion" });
+run("xcrun", ["simctl", "spawn", phone.udid, "notifyutil", "-s", slow, "1", "-p", slow], { must: "slow motion" });
 const camera = spawn("xcrun", ["simctl", "io", phone.udid, "recordVideo", "--codec=h264", "--force", film], { stdio: "ignore" });
 const done = new Promise((r) => camera.on("exit", r));
 await new Promise((r) => setTimeout(r, 4000));
-const r = run("xcodebuild", ["test-without-building", ...base, "-only-testing:PressTest/PressTest/testCrop"], { ms: 900_000, cwd: DIR });
+const r = run("xcodebuild", ["test-without-building", ...base, "-only-testing:PressTest/PressTest/testTabs"], { ms: 900_000, cwd: DIR });
 run("xcrun", ["simctl", "io", phone.udid, "screenshot", `${OUT}/ios-press-rest.png`]);
-// The screenshot editor opens from the Simulator's own menu, while the test waits.
-run("open", ["-a", "Simulator"]);
-await new Promise((r2) => setTimeout(r2, 8000));
-await new Promise((over) => {
-  const t = spawn("xcodebuild", ["test-without-building", ...base, "-only-testing:PressTest/PressTest/testShot"], { cwd: DIR });
-  let said = "";
-  let shot = false;
-  t.stdout.on("data", (d) => {
-    said += d;
-    if (shot || !said.includes("PRESS shoot now")) return;
-    shot = true;
-    const menu = run("osascript", ["-e", 'tell application "System Events" to tell process "Simulator" to click menu item "Trigger Screenshot" of menu 1 of menu bar item "Device" of menu bar 1'], { ms: 20_000 });
-    spawn("bash", ["-c", `for i in $(seq 10 45); do xcrun simctl io ${phone.udid} screenshot ${OUT}/shot-$i.png; done`], { stdio: "ignore" });
-    note(`screenshot menu: ${menu.ok ? "clicked" : menu.all.trim().slice(0, 300)}`);
-  });
-  const stop = setTimeout(() => t.kill(), 240_000);
-  t.on("exit", () => {
-    clearTimeout(stop);
-    for (const m of said.matchAll(/^.*(?:error: .*|PRESS .*)$/gm)) note(m[0].trim().slice(0, 900));
-    over();
-  });
-});
 camera.kill("SIGINT");
 await done;
 for (const m of r.all.matchAll(/^.*(?:error: .*|Test Case .*(?:passed|failed).*|PRESS .*)$/gm)) note(m[0].trim().slice(0, 900));
 if (!existsSync(film)) fail("no film was made");
-if (!/PRESS crop done/.test(r.all)) fail("the presses did not all run");
+if (!/PRESS tabs done/.test(r.all)) fail("the presses did not all run");
 write("ios-press.mp4 is the film. Read it on the laptop: python scripts/mac-measure/ios-press/read.py <film>");

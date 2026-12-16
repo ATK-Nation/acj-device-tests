@@ -127,6 +127,18 @@ struct ToneLab: View {
   }
 }
 
+// -scene tabs: Apple's own bar with our 4 tabs, to time a tap on a near and on a far one.
+struct TabsLab: View {
+  var body: some View {
+    TabView {
+      ForEach(["Jobs", "Builders", "Messages", "Profile"], id: \.self) { name in
+        Color(white: 0.12).ignoresSafeArea().tabItem { Label(name, systemImage: "circle") }
+      }
+    }
+    .preferredColorScheme(.dark)
+  }
+}
+
 struct Lab: View {
   @State private var finger: CGPoint?
   let blue = Color(.sRGB, red: 0, green: 0.35, blue: 1)
@@ -162,5 +174,5 @@ struct Lab: View {
 
 @main
 struct PressLab: App {
-  var body: some Scene { WindowGroup { if scene == "tone" { ToneLab() } else if scene == "menu" { MenuLab() } else if scene == "kinds" { KindsLab() } else { Lab() } } }
+  var body: some Scene { WindowGroup { if scene == "tabs" { TabsLab() } else if scene == "tone" { ToneLab() } else if scene == "menu" { MenuLab() } else if scene == "kinds" { KindsLab() } else { Lab() } } }
 }
