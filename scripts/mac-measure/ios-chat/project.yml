@@ -1,0 +1,33 @@
+# Made into an Xcode project by ../ios-chat.mjs (xcodegen), on GitHub's Mac.
+name: ChatTour
+options:
+  deploymentTarget:
+    iOS: "26.0"
+settings:
+  CODE_SIGNING_ALLOWED: "NO"
+  SWIFT_VERSION: "5.0"
+  GENERATE_INFOPLIST_FILE: "YES"
+targets:
+  Host:
+    type: application
+    platform: iOS
+    sources: [Host.swift]
+    settings:
+      PRODUCT_BUNDLE_IDENTIFIER: com.example.chattour
+  Tour:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [Chat.swift]
+    dependencies:
+      - target: Host
+    settings:
+      PRODUCT_BUNDLE_IDENTIFIER: com.example.chattour.tests
+      TEST_TARGET_NAME: Host
+schemes:
+  Tour:
+    build:
+      targets:
+        Host: all
+        Tour: [test]
+    test:
+      targets: [Tour]
