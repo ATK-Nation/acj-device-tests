@@ -46,11 +46,7 @@ for (const f of ["project.yml", "Press.swift", "PressTest.swift"]) copyFileSync(
 if (!run("xcodegen", ["--version"]).ok) run("brew", ["install", "xcodegen"], { must: "installing xcodegen", ms: 600_000 });
 run("xcodegen", ["generate"], { must: "making the Xcode project", cwd: DIR });
 const base = ["-project", "PressLab.xcodeproj", "-scheme", "PressTest", "-destination", `id=${phone.udid}`, "-derivedDataPath", "/tmp/press-lab"];
-{
-  const built = run("xcodebuild", ["build-for-testing", ...base], { ms: 900_000, cwd: DIR });
-  // Xcode's last words never name the line, so keep the ones that do.
-  if (!built.ok) fail(`building the press test: ${[...new Set(built.all.match(/^.*error:.*$/gm) ?? [built.all.slice(-1500)])].join("\n")}`);
-}
+run("xcodebuild", ["build-for-testing", ...base], { must: "building the press test", ms: 900_000, cwd: DIR });
 run("xcrun", ["simctl", "ui", phone.udid, "appearance", "light"], { must: "the theme" });
 
 const film = `${OUT}/ios-press.mp4`;
