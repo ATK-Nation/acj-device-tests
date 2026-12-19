@@ -1,5 +1,6 @@
 import XCTest
 import QuartzCore
+import UIKit
 
 // Presses every piece of Press.swift: held in the middle, then a quick tap. The long ones
 // near one end too. Then the plain glass over 8 page colours, in light and dark.
@@ -170,31 +171,48 @@ final class PressTest: XCTestCase {
     }
     return false
   }
+  /// A colour map: red says how far across, green how far down, so every pixel of the
+  /// crop box's edge says where Apple took it from.
+  func colourMap() -> UIImage {
+    let size = CGSize(width: 1020, height: 1020)
+    let f = UIGraphicsImageRendererFormat()
+    f.scale = 1
+    return UIGraphicsImageRenderer(size: size, format: f).image { c in
+      for y in stride(from: 0, to: 1020, by: 4) {
+        for x in stride(from: 0, to: 1020, by: 4) {
+          UIColor(red: CGFloat(x / 4) / 255, green: CGFloat(y / 4) / 255, blue: 0.5, alpha: 1).setFill()
+          c.fill(CGRect(x: x, y: y, width: 4, height: 4))
+        }
+      }
+    }
+  }
   func cropIn(_ id: String, _ name: String) {
+    UIPasteboard.general.image = colourMap()
     let app = XCUIApplication(bundleIdentifier: id)
     app.launch()
     // The first start draws nothing for about a minute.
-    let browse: XCUIElement = app.buttons["Browse"].firstMatch
-    _ = browse.waitForExistence(timeout: 120)
+    let new: XCUIElement = app.buttons["New Document"].firstMatch
+    _ = new.waitForExistence(timeout: 150)
     Thread.sleep(forTimeInterval: 5)
     pastSheets(app)
-    keep(app, name + "-1-start")
-    if browse.exists { browse.tap(); Thread.sleep(forTimeInterval: 4) }
-    let place = named(app, "label ==[c] 'On My iPhone'")
-    if place.waitForExistence(timeout: 5) && place.isHittable { place.tap(); Thread.sleep(forTimeInterval: 3) }
-    keep(app, name + "-2-folder")
-    let file: XCUIElement = app.cells.matching(NSPredicate(format: "label BEGINSWITH[c] 'croptest'")).firstMatch
-    if !file.waitForExistence(timeout: 20) { say(app, "no picture:"); return }
-    // The small picture, not the middle of the cell: that is its name, and a tap there renames it.
-    for go in 1...3 {
-      file.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.22)).tap()
-      for _ in 0..<15 { if !browse.exists { break }; Thread.sleep(forTimeInterval: 3) }
-      keep(app, name + "-2-tap\(go)")
-      if !browse.exists { break }
-      pastSheets(app)
+    for way in ["New from Clipboard", "New Empty Image"] {
+      if !new.exists { break }
+      new.tap()
+      Thread.sleep(forTimeInterval: 3)
+      keep(app, name + "-1-menu")
+      let pick: XCUIElement = app.buttons[way].firstMatch
+      if !pick.exists || !pick.isEnabled { print("PRESS cannot press \(way)"); pastSheets(app); app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.1)).tap(); Thread.sleep(forTimeInterval: 2); continue }
+      pick.tap()
+      Thread.sleep(forTimeInterval: 4)
+      let board = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+      for owner in [app, board] { let ok: XCUIElement = owner.buttons["Allow Paste"].firstMatch; if ok.exists { ok.tap() } }
+      for w in ["Create", "Done", "OK"] { let b: XCUIElement = app.buttons[w].firstMatch; if b.exists && b.isHittable { keep(app, name + "-2-size"); b.tap() } }
+      for _ in 0..<20 { if !new.exists { break }; Thread.sleep(forTimeInterval: 3) }
+      keep(app, name + "-2-" + way.filter { $0.isLetter })
+      say(app, way)
     }
-    if browse.exists { print("PRESS the picture did not open"); return }
-    Thread.sleep(forTimeInterval: 10)
+    if new.exists { print("PRESS nothing opened"); return }
+    Thread.sleep(forTimeInterval: 8)
     pastSheets(app)
     keep(app, name + "-3-open")
     say(app, "open picture")
