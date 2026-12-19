@@ -183,11 +183,17 @@ final class PressTest: XCTestCase {
     let place = named(app, "label ==[c] 'On My iPhone'")
     if place.waitForExistence(timeout: 5) && place.isHittable { place.tap(); Thread.sleep(forTimeInterval: 3) }
     keep(app, name + "-2-folder")
-    let file = named(app, "label BEGINSWITH[c] 'croptest'")
+    let file: XCUIElement = app.cells.matching(NSPredicate(format: "label BEGINSWITH[c] 'croptest'")).firstMatch
     if !file.waitForExistence(timeout: 20) { say(app, "no picture:"); return }
-    file.tap()
-    // Open when the folder is gone.
-    for _ in 0..<40 { if !browse.exists { break }; Thread.sleep(forTimeInterval: 3) }
+    // The small picture, not the middle of the cell: that is its name, and a tap there renames it.
+    for go in 1...3 {
+      file.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.22)).tap()
+      for _ in 0..<15 { if !browse.exists { break }; Thread.sleep(forTimeInterval: 3) }
+      keep(app, name + "-2-tap\(go)")
+      if !browse.exists { break }
+      pastSheets(app)
+    }
+    if browse.exists { print("PRESS the picture did not open"); return }
     Thread.sleep(forTimeInterval: 10)
     pastSheets(app)
     keep(app, name + "-3-open")
