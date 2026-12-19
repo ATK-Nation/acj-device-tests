@@ -49,6 +49,16 @@ const base = ["-project", "JiggleLab.xcodeproj", "-scheme", "JiggleTest", "-dest
 run("xcodebuild", ["build-for-testing", ...base], { must: "building the jiggle test", ms: 900_000, cwd: DIR });
 run("xcrun", ["simctl", "ui", phone.udid, "appearance", "light"], { must: "the theme" });
 
+// The apps stood still in the first film (iOS 27.2, 2026-12-19): say motion is wanted.
+const on = (...a) => run("xcrun", ["simctl", "spawn", phone.udid, "defaults", ...a]);
+for (const k of ["ReduceMotionEnabled", "ReduceMotionReduceSlideTransitionsPreference"]) {
+  note(`JIGGLE 0 was ${k}: ${on("read", "com.apple.Accessibility", k).all.trim().slice(0, 120)}`);
+  on("write", "com.apple.Accessibility", k, "-bool", "false");
+}
+note(`JIGGLE 0 low quality graphics: ${run("xcrun", ["simctl", "spawn", phone.udid, "defaults", "read", "com.apple.springboard"]).all.trim().slice(0, 200)}`);
+run("xcrun", ["simctl", "spawn", phone.udid, "launchctl", "stop", "com.apple.SpringBoard"]);
+await new Promise((r) => setTimeout(r, 25_000));
+
 const film = `${OUT}/ios-jiggle.mp4`;
 note(`JIGGLE ${(Date.now() / 1000).toFixed(3)} camera`);
 const camera = spawn("xcrun", ["simctl", "io", phone.udid, "recordVideo", "--codec=h264", "--force", film], { stdio: "ignore" });

@@ -35,15 +35,12 @@ final class JiggleTest: XCTestCase {
     for (n, f) in icons() { say("now \(n) \(f.minX) \(f.minY) \(f.width) \(f.height)") }
     say("quiet")
     Thread.sleep(forTimeInterval: 6)
-    let empty = at(one.1.midX + 20, 560)
-    say("carry slow")
-    here.press(forDuration: 1.5, thenDragTo: empty, withVelocity: 150, thenHoldForDuration: 3)
-    Thread.sleep(forTimeInterval: 2.5)
-    say("carry fast right")
-    here.press(forDuration: 1.0, thenDragTo: at(330, 600), withVelocity: 1400, thenHoldForDuration: 2.5)
-    Thread.sleep(forTimeInterval: 2.5)
-    say("carry across")
-    here.press(forDuration: 1.0, thenDragTo: at(340, one.1.midY), withVelocity: 700, thenHoldForDuration: 2)
+    // Sideways first: a pull down opens Search instead of lifting the app.
+    say("carry right")
+    here.press(forDuration: 2.0, thenDragTo: at(one.1.midX + 190, one.1.midY + 4), withVelocity: 150, thenHoldForDuration: 4)
+    Thread.sleep(forTimeInterval: 3)
+    say("carry up and down")
+    here.press(forDuration: 2.0, thenDragTo: at(one.1.midX + 190, 600), withVelocity: 600, thenHoldForDuration: 4)
     Thread.sleep(forTimeInterval: 3)
     say("end")
   }
