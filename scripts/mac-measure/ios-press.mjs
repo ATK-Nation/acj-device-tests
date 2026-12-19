@@ -67,7 +67,7 @@ run("xcrun", ["simctl", "io", phone.udid, "screenshot", `${OUT}/ios-press-rest.p
 const home = run("xcrun", ["simctl", "get_app_container", phone.udid, "com.example.presslab", "data"]);
 const spy = `${home.text.trim()}/Documents/spy.txt`;
 if (home.ok && existsSync(spy)) copyFileSync(spy, `${OUT}/spy.txt`);
-camera?.kill("SIGINT");
+if (camera) camera.kill("SIGINT");
 await done;
 for (const m of r.all.matchAll(/^.*(?:error: .*|Test Case .*(?:passed|failed).*|PRESS .*)$/gm)) note(m[0].trim().slice(0, 220));
 if (film && !existsSync(film)) fail("no film was made");

@@ -23,16 +23,19 @@ final class BarTest: XCTestCase {
       Thread.sleep(forTimeInterval: rest)
     }
     func tap(_ i: Double, at t: Double = 0, hold: Double = 0.08) -> [Double] { [x(i), y, t, x(i), y, t + hold] }
+    /// Xcode jumps straight to a new point whatever its time says (first run, 2026-12-19), and
+    /// only a stop at a point takes time. So a slide is a jump and a 1/60 s stop, over and over.
+    func step(_ px: Double, _ t: Double) -> [Double] { [px, y, t, px, y, t + 1.0 / 60] }
     /// From tab a to tab b: held, then moved in `ms` at an even speed (or slow, fast, slow), then `stay`.
     func pull(_ a: Double, _ b: Double, _ ms: Double, hold: Double, stay: Double = 0, smooth: Bool = false, over: Double = 0) -> [Double] {
       var p = [x(a), y, 0]
       if hold > 0 { p += [x(a), y, hold] }
-      let n = max(3, Int(ms / 8))
+      let n = max(3, Int((ms * 60 / 1000).rounded()))
       for k in 1...n {
         let u = Double(k) / Double(n), v = smooth ? u * u * (3 - 2 * u) : u
-        p += [x(a) + (x(b) - x(a) + over) * v, y, hold + ms / 1000 * u]
+        p += step(x(a) + (x(b) - x(a) + over) * v, hold + Double(k - 1) / 60)
       }
-      return p + [x(b) + over, y, hold + ms / 1000 + stay]
+      return stay > 0 ? p + [x(b) + over, y, hold + ms / 1000 + stay] : p
     }
     play("warm", [tap(1)]); play("warm", [tap(0)])
     // A walk that goes every way between 4 tabs once and ends where it began.
@@ -46,13 +49,21 @@ final class BarTest: XCTestCase {
     }
     // Fast clicking.
     for (name, seq) in [("far", [3.0, 0, 3, 0, 3, 0]), ("near", [1, 0, 1, 0, 1, 0]), ("walk", [1, 2, 3, 2, 1, 0]), ("mix", [2, 0, 3, 1, 3, 0])] {
-      for gap in [0.12, 0.2, 0.3, 0.45] { play("quick \(name) \(gap)", seq.enumerated().map { tap($1, at: Double($0) * gap, hold: 0.06) }, rest: 1.8) }
+      for gap in [0.12, 0.2, 0.3, 0.45] { 
+        // The time between 2 taps is ignored too, so a finger rests on the empty page meanwhile.
+        var paths: [[Double]] = []
+        for (k, i) in seq.enumerated() {
+          let t = Double(k) * gap
+          paths += [tap(i, at: t, hold: 0.06), [200, 300, t + 0.06, 200, 300, t + gap]]
+        }
+        play("quick \(name) \(gap)", paths, rest: 1.8)
+      }
     }
     // Held, and pulled back and forth.
     for (a, b, period) in [(0.0, 3.0, 0.5), (0, 3, 1), (0, 3, 2), (1, 2, 0.4), (1, 2, 1)] {
       play("to", [tap(a)])
       var p = [x(a), y, 0, x(a), y, 0.3]
-      for k in 1...Int(period * 3 * 120) { let t = Double(k) / 120; p += [x(a) + (x(b) - x(a)) * (1 - cos(2 * .pi * t / period)) / 2, y, 0.3 + t] }
+      for k in 1...Int(period * 3 * 60) { let t = Double(k) / 60; p += step(x(a) + (x(b) - x(a)) * (1 - cos(2 * .pi * t / period)) / 2, 0.3 + t - 1.0 / 60) }
       play("sway \(a) \(b) \(period)", [p + [x(a), y, 0.3 + period * 3 + 0.3]], rest: 1.8)
     }
     print("PRESS bar done")
