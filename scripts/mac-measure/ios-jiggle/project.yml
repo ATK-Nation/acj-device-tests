@@ -1,0 +1,34 @@
+# Made into an Xcode project by ../ios-jiggle.mjs (xcodegen), on GitHub's Mac.
+name: JiggleLab
+options:
+  deploymentTarget:
+    iOS: "26.0"
+settings:
+  CODE_SIGNING_ALLOWED: "NO"
+  SWIFT_VERSION: "5.0"
+  GENERATE_INFOPLIST_FILE: "YES"
+targets:
+  JiggleLab:
+    type: application
+    platform: iOS
+    sources: [Host.swift]
+    settings:
+      PRODUCT_BUNDLE_IDENTIFIER: com.example.jigglelab
+      INFOPLIST_KEY_UILaunchScreen_Generation: "YES"
+  JiggleTest:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [JiggleTest.swift]
+    dependencies:
+      - target: JiggleLab
+    settings:
+      PRODUCT_BUNDLE_IDENTIFIER: com.example.jigglelab.tests
+      TEST_TARGET_NAME: JiggleLab
+schemes:
+  JiggleTest:
+    build:
+      targets:
+        JiggleLab: all
+        JiggleTest: [test]
+    test:
+      targets: [JiggleTest]
