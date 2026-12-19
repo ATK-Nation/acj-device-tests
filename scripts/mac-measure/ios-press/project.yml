@@ -18,12 +18,13 @@ targets:
   PressTest:
     type: bundle.ui-testing
     platform: iOS
-    sources: [PressTest.swift]
+    sources: [PressTest.swift, BarTest.swift, Fingers.h, Fingers.m]
     dependencies:
       - target: PressLab
     settings:
       PRODUCT_BUNDLE_IDENTIFIER: com.example.presslab.tests
       TEST_TARGET_NAME: PressLab
+      SWIFT_OBJC_BRIDGING_HEADER: Fingers.h
 schemes:
   PressTest:
     build:

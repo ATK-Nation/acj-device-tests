@@ -1,6 +1,6 @@
 // Films the iPhone's own home screen while its apps jiggle, and while one is picked up and
 // moved, to see how far, how fast and how unevenly they turn. Started with
-//   pnpm device-tests:run measure -f part=ios-jiggle -f image=xcode-27
+//   pnpm device-tests:run measure -f part=ios-jiggle
 // The holds and drags are in ios-jiggle/JiggleTest.swift. The Mac only films;
 // ios-jiggle/read.py works out the angles on the laptop.
 // Exit 0: filmed. Exit 2: COULD NOT CHECK, with the cause.

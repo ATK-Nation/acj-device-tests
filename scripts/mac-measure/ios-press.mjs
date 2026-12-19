@@ -8,6 +8,10 @@ import { spawn, spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 
+/** testBar: every way to move Apple's tab bar, read from the bar itself (spy.txt), no film.
+ *  testPresses: Apple's glass buttons, on film. */
+const TEST = "testBar";
+const CLASS = TEST === "testBar" ? "BarTest" : "PressTest";
 const OUT = resolve("mac-measure-output");
 mkdirSync(OUT, { recursive: true });
 const notes = [];
@@ -42,22 +46,31 @@ run("xcrun", ["simctl", "bootstatus", phone.udid, "-b"], { must: "starting the i
 // The Xcode project is made here, in a scratch folder, so no project file is kept.
 const DIR = `${OUT}/ios-press-build`;
 mkdirSync(DIR, { recursive: true });
-for (const f of ["project.yml", "Press.swift", "PressTest.swift"]) copyFileSync(`scripts/mac-measure/ios-press/${f}`, `${DIR}/${f}`);
+for (const f of ["project.yml", "Press.swift", "PressTest.swift", "BarTest.swift", "Fingers.h", "Fingers.m"]) copyFileSync(`scripts/mac-measure/ios-press/${f}`, `${DIR}/${f}`);
 if (!run("xcodegen", ["--version"]).ok) run("brew", ["install", "xcodegen"], { must: "installing xcodegen", ms: 600_000 });
 run("xcodegen", ["generate"], { must: "making the Xcode project", cwd: DIR });
 const base = ["-project", "PressLab.xcodeproj", "-scheme", "PressTest", "-destination", `id=${phone.udid}`, "-derivedDataPath", "/tmp/press-lab"];
-run("xcodebuild", ["build-for-testing", ...base], { must: "building the press test", ms: 900_000, cwd: DIR });
+{
+  const built = run("xcodebuild", ["build-for-testing", ...base], { ms: 900_000, cwd: DIR });
+  // Xcode's last words never name the line, so keep the ones that do.
+  if (!built.ok) fail(`building the press test: ${[...new Set(built.all.match(/^.*error:.*$/gm) ?? [built.all.slice(-1500)])].join("\n")}`);
+}
 run("xcrun", ["simctl", "ui", phone.udid, "appearance", "light"], { must: "the theme" });
 
-const film = `${OUT}/ios-press.mp4`;
-const camera = spawn("xcrun", ["simctl", "io", phone.udid, "recordVideo", "--codec=h264", "--force", film], { stdio: "ignore" });
-const done = new Promise((r) => camera.on("exit", r));
+// Filming takes frames away from the bar, so it is only done when the film is what we read.
+const film = CLASS === "PressTest" && `${OUT}/ios-press.mp4`;
+const camera = film && spawn("xcrun", ["simctl", "io", phone.udid, "recordVideo", "--codec=h264", "--force", film], { stdio: "ignore" });
+const done = camera && new Promise((r) => camera.on("exit", r));
 await new Promise((r) => setTimeout(r, 4000));
-const r = run("xcodebuild", ["test-without-building", ...base], { ms: 900_000, cwd: DIR });
+const r = run("xcodebuild", ["test-without-building", ...base, `-only-testing:PressTest/${CLASS}/${TEST}`], { ms: 1_500_000, cwd: DIR });
 run("xcrun", ["simctl", "io", phone.udid, "screenshot", `${OUT}/ios-press-rest.png`]);
-camera.kill("SIGINT");
+const home = run("xcrun", ["simctl", "get_app_container", phone.udid, "com.example.presslab", "data"]);
+const spy = `${home.text.trim()}/Documents/spy.txt`;
+if (home.ok && existsSync(spy)) copyFileSync(spy, `${OUT}/spy.txt`);
+camera?.kill("SIGINT");
 await done;
 for (const m of r.all.matchAll(/^.*(?:error: .*|Test Case .*(?:passed|failed).*|PRESS .*)$/gm)) note(m[0].trim().slice(0, 220));
-if (!existsSync(film)) fail("no film was made");
-if (!/PRESS plain44 tap/.test(r.all)) fail("the presses did not all run");
-write("ios-press.mp4 is the film. Read it on the laptop: python scripts/mac-measure/ios-press/read.py <film>");
+if (film && !existsSync(film)) fail("no film was made");
+if (!film && !existsSync(`${OUT}/spy.txt`)) fail(`the bar wrote nothing down: ${home.all.trim().slice(0, 300)}`);
+if (!(film ? /PRESS plain44 tap|PRESS all done/ : /PRESS bar done/).test(r.all)) fail("the presses did not all run");
+write(film ? "ios-press.mp4 is the film. Read it on the laptop: python scripts/mac-measure/ios-press/read.py <film>" : "spy.txt holds every part of the bar and the finger, on every frame.");

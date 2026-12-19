@@ -9,7 +9,7 @@
 #   node scripts/device-tests/publish.mjs --run measure -f part=glass
 #   node scripts/device-tests/publish.mjs --run measure -f part=ios-apps
 #   node scripts/device-tests/publish.mjs --run measure -f part=ios-press
-#   node scripts/device-tests/publish.mjs --run measure -f image=xcode-27 -f part=ios-jiggle
+#   node scripts/device-tests/publish.mjs --run measure -f part=ios-jiggle
 #   node scripts/device-tests/publish.mjs --run measure -f part=ios-tokens
 #   node scripts/device-tests/publish.mjs --run measure -f part=vision
 #
