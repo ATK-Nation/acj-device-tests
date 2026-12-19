@@ -25,7 +25,8 @@ final class BarTest: XCTestCase {
     func tap(_ i: Double, at t: Double = 0, hold: Double = 0.08) -> [Double] { [x(i), y, t, x(i), y, t + hold] }
     /// Xcode jumps straight to a new point whatever its time says (first run, 2026-12-19), and
     /// only a stop at a point takes time. So a slide is a jump and a 1/60 s stop, over and over.
-    func slide(_ px: Double, _ t: Double) -> [Double] { [px, y, t, px, y, t + 1.0 / 60] }
+    /// The stop ends a hair early: rounding once made the next jump start before it ended.
+    func slide(_ px: Double, _ t: Double) -> [Double] { [px, y, t, px, y, t + 1.0 / 60 - 0.0005] }
     /// From tab a to tab b: held, then moved in `ms` at an even speed (or slow, fast, slow), then `stay`.
     func pull(_ a: Double, _ b: Double, _ ms: Double, hold: Double, stay: Double = 0, smooth: Bool = false, over: Double = 0) -> [Double] {
       var p = [x(a), y, 0]
@@ -54,7 +55,7 @@ final class BarTest: XCTestCase {
         var paths: [[Double]] = []
         for (k, i) in seq.enumerated() {
           let t = Double(k) * gap
-          paths += [tap(i, at: t, hold: 0.06), [200, 300, t + 0.06, 200, 300, t + gap]]
+          paths += [tap(i, at: t, hold: 0.06), [200, 300, t + 0.0605, 200, 300, t + gap - 0.0005]]
         }
         play("quick \(name) \(gap)", paths, rest: 1.8)
       }
