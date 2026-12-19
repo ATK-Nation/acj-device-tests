@@ -106,7 +106,7 @@ final class PressTest: XCTestCase {
   /// Apple's crop box outside Photos, whose editor draws no picture here: the Preview app,
   /// then Files. A picture and a list of what is on the screen at every step.
   func testPreview() {
-    for (id, name) in [("com.apple.PreviewShell", "preview"), ("com.apple.DocumentsApp", "files")] { cropIn(id, name) }
+    cropIn("com.apple.Preview", "preview")
     print("PRESS preview done")
   }
   func keep(_ app: XCUIApplication, _ what: String) {
@@ -128,30 +128,62 @@ final class PressTest: XCTestCase {
   func named(_ app: XCUIApplication, _ test: String) -> XCUIElement {
     return app.descendants(matching: .any).matching(NSPredicate(format: test)).firstMatch
   }
+  /// Every button's words, to see what there is to press.
+  func say(_ app: XCUIApplication, _ what: String) {
+    var all: [String] = []
+    for b in app.buttons.allElementsBoundByIndex.prefix(40) { all.append(b.label + " / " + b.identifier) }
+    print("PRESS \(what) has \(all)")
+  }
+  /// Taps Crop if it can be seen.
+  func crop(_ app: XCUIApplication) -> Bool {
+    let c = named(app, "label BEGINSWITH[c] 'Crop' AND NOT label BEGINSWITH[c] 'croptest'")
+    if c.waitForExistence(timeout: 2) && c.isHittable { print("PRESS found \(c.label)"); c.tap(); return true }
+    return false
+  }
+  /// Crop, wherever it is: on the screen, or inside any menu of the top and bottom bars.
+  func findCrop(_ app: XCUIApplication, _ name: String) -> Bool {
+    if crop(app) { return true }
+    var words: [String] = []
+    for b in app.buttons.allElementsBoundByIndex.prefix(40) { if !b.label.isEmpty && !words.contains(b.label) { words.append(b.label) } }
+    for w in words {
+      if ["Share", "Back", "Done", "Close", "Search", "Recents", "Shared", "Browse", "Delete"].contains(w) { continue }
+      let b: XCUIElement = app.buttons[w].firstMatch
+      if !b.exists || !b.isHittable { continue }
+      b.tap()
+      Thread.sleep(forTimeInterval: 3)
+      keep(app, name + "-4-after-" + w.filter { $0.isLetter })
+      say(app, "after " + w)
+      if crop(app) { return true }
+      // Shut what opened: a tap on the empty middle.
+      app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+      Thread.sleep(forTimeInterval: 2)
+    }
+    return false
+  }
   func cropIn(_ id: String, _ name: String) {
     let app = XCUIApplication(bundleIdentifier: id)
     app.launch()
+    // The first start draws nothing for about a minute.
+    let browse: XCUIElement = app.buttons["Browse"].firstMatch
+    _ = browse.waitForExistence(timeout: 120)
     Thread.sleep(forTimeInterval: 5)
     pastSheets(app)
     keep(app, name + "-1-start")
-    _ = tap(app, name == "preview" ? ["Open", "Browse", "Open File", "Browse Files"] : ["Browse"])
-    pastSheets(app)
+    if browse.exists { browse.tap(); Thread.sleep(forTimeInterval: 4) }
     let place = named(app, "label ==[c] 'On My iPhone'")
-    if place.waitForExistence(timeout: 3) && place.isHittable { place.tap(); Thread.sleep(forTimeInterval: 2) }
+    if place.waitForExistence(timeout: 5) && place.isHittable { place.tap(); Thread.sleep(forTimeInterval: 3) }
     keep(app, name + "-2-folder")
     let file = named(app, "label BEGINSWITH[c] 'croptest'")
-    if !file.waitForExistence(timeout: 6) { print("PRESS \(name): the picture is not there"); return }
+    if !file.waitForExistence(timeout: 20) { say(app, "no picture:"); return }
     file.tap()
-    Thread.sleep(forTimeInterval: 5)
+    Thread.sleep(forTimeInterval: 15)
     pastSheets(app)
     keep(app, name + "-3-open")
-    if !tap(app, ["Crop", "Crop Image"]) {
-      _ = tap(app, ["Markup", "Edit", "More"])
-      keep(app, name + "-4-more")
-      _ = tap(app, ["Crop", "Crop Image"])
-    }
-    Thread.sleep(forTimeInterval: 2)
+    say(app, "open picture")
+    if !findCrop(app, name) { print("PRESS no Crop anywhere"); return }
+    Thread.sleep(forTimeInterval: 4)
     keep(app, name + "-5-crop")
+    say(app, "crop")
     // The biggest picture on the screen: its corners are the crop box's.
     var art: CGRect = app.windows.firstMatch.frame.insetBy(dx: 20, dy: 200)
     var most: CGFloat = 0
