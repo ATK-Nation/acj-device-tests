@@ -128,11 +128,21 @@ final class PressTest: XCTestCase {
   func named(_ app: XCUIApplication, _ test: String) -> XCUIElement {
     return app.descendants(matching: .any).matching(NSPredicate(format: test)).firstMatch
   }
-  /// Every button's words, to see what there is to press.
+  /// Everything of one kind, read from one still copy of the screen: a list read while the
+  /// screen changes fails the whole test.
+  func still(_ app: XCUIApplication, _ kind: XCUIElement.ElementType) -> [XCUIElementSnapshot] {
+    guard let top = try? app.snapshot() else { return [] }
+    var found: [XCUIElementSnapshot] = []
+    var left: [XCUIElementSnapshot] = [top]
+    while !left.isEmpty {
+      let one = left.removeFirst()
+      if one.elementType == kind { found.append(one) }
+      left.append(contentsOf: one.children)
+    }
+    return found
+  }
   func say(_ app: XCUIApplication, _ what: String) {
-    var all: [String] = []
-    for b in app.buttons.allElementsBoundByIndex.prefix(40) { all.append(b.label + " / " + b.identifier) }
-    print("PRESS \(what) has \(all)")
+    print("PRESS \(what) has \(still(app, .button).prefix(40).map { $0.label + " / " + $0.identifier })")
   }
   /// Taps Crop if it can be seen.
   func crop(_ app: XCUIApplication) -> Bool {
@@ -144,7 +154,7 @@ final class PressTest: XCTestCase {
   func findCrop(_ app: XCUIApplication, _ name: String) -> Bool {
     if crop(app) { return true }
     var words: [String] = []
-    for b in app.buttons.allElementsBoundByIndex.prefix(40) { if !b.label.isEmpty && !words.contains(b.label) { words.append(b.label) } }
+    for b in still(app, .button).prefix(40) { if !b.label.isEmpty && !words.contains(b.label) { words.append(b.label) } }
     for w in words {
       if ["Share", "Back", "Done", "Close", "Search", "Recents", "Shared", "Browse", "Delete"].contains(w) { continue }
       let b: XCUIElement = app.buttons[w].firstMatch
@@ -176,7 +186,9 @@ final class PressTest: XCTestCase {
     let file = named(app, "label BEGINSWITH[c] 'croptest'")
     if !file.waitForExistence(timeout: 20) { say(app, "no picture:"); return }
     file.tap()
-    Thread.sleep(forTimeInterval: 15)
+    // Open when the folder is gone.
+    for _ in 0..<40 { if !browse.exists { break }; Thread.sleep(forTimeInterval: 3) }
+    Thread.sleep(forTimeInterval: 10)
     pastSheets(app)
     keep(app, name + "-3-open")
     say(app, "open picture")
@@ -187,7 +199,7 @@ final class PressTest: XCTestCase {
     // The biggest picture on the screen: its corners are the crop box's.
     var art: CGRect = app.windows.firstMatch.frame.insetBy(dx: 20, dy: 200)
     var most: CGFloat = 0
-    for image in app.images.allElementsBoundByIndex {
+    for image in still(app, .image) + still(app, .scrollView) {
       let f: CGRect = image.frame
       if f.width > 150 && f.height > 150 && f.width * f.height > most { art = f; most = f.width * f.height }
     }
