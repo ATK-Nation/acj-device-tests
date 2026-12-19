@@ -25,7 +25,7 @@ final class BarTest: XCTestCase {
     func tap(_ i: Double, at t: Double = 0, hold: Double = 0.08) -> [Double] { [x(i), y, t, x(i), y, t + hold] }
     /// Xcode jumps straight to a new point whatever its time says (first run, 2026-12-19), and
     /// only a stop at a point takes time. So a slide is a jump and a 1/60 s stop, over and over.
-    func step(_ px: Double, _ t: Double) -> [Double] { [px, y, t, px, y, t + 1.0 / 60] }
+    func slide(_ px: Double, _ t: Double) -> [Double] { [px, y, t, px, y, t + 1.0 / 60] }
     /// From tab a to tab b: held, then moved in `ms` at an even speed (or slow, fast, slow), then `stay`.
     func pull(_ a: Double, _ b: Double, _ ms: Double, hold: Double, stay: Double = 0, smooth: Bool = false, over: Double = 0) -> [Double] {
       var p = [x(a), y, 0]
@@ -33,7 +33,7 @@ final class BarTest: XCTestCase {
       let n = max(3, Int((ms * 60 / 1000).rounded()))
       for k in 1...n {
         let u = Double(k) / Double(n), v = smooth ? u * u * (3 - 2 * u) : u
-        p += step(x(a) + (x(b) - x(a) + over) * v, hold + Double(k - 1) / 60)
+        p += slide(x(a) + (x(b) - x(a) + over) * v, hold + Double(k - 1) / 60)
       }
       return stay > 0 ? p + [x(b) + over, y, hold + ms / 1000 + stay] : p
     }
@@ -63,7 +63,7 @@ final class BarTest: XCTestCase {
     for (a, b, period) in [(0.0, 3.0, 0.5), (0, 3, 1), (0, 3, 2), (1, 2, 0.4), (1, 2, 1)] {
       play("to", [tap(a)])
       var p = [x(a), y, 0, x(a), y, 0.3]
-      for k in 1...Int(period * 3 * 60) { let t = Double(k) / 60; p += step(x(a) + (x(b) - x(a)) * (1 - cos(2 * .pi * t / period)) / 2, 0.3 + t - 1.0 / 60) }
+      for k in 1...Int(period * 3 * 60) { let t = Double(k) / 60; p += slide(x(a) + (x(b) - x(a)) * (1 - cos(2 * .pi * t / period)) / 2, 0.3 + t - 1.0 / 60) }
       play("sway \(a) \(b) \(period)", [p + [x(a), y, 0.3 + period * 3 + 0.3]], rest: 1.8)
     }
     print("PRESS bar done")
