@@ -106,48 +106,68 @@ final class PressTest: XCTestCase {
   /// Apple's crop box outside Photos, whose editor draws no picture here: the Preview app,
   /// then Files. A picture and a list of what is on the screen at every step.
   func testPreview() {
-    let out = ProcessInfo.processInfo.environment["OUT"] ?? "/tmp"
-    var n = 0
-    let snap = { (what: String, app: XCUIApplication) in
-      n += 1
-      let base = "\(out)/crop-\(String(format: "%02d", n))-\(what)"
-      try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: base + ".png"))
-      try? app.debugDescription.write(toFile: base + ".txt", atomically: true, encoding: .utf8)
-      print("PRESS snap \(what)")
-    }
+    for (id, name) in [("com.apple.PreviewShell", "preview"), ("com.apple.DocumentsApp", "files")] { cropIn(id, name) }
+    print("PRESS preview done")
+  }
+  func keep(_ app: XCUIApplication, _ what: String) {
+    let out: String = ProcessInfo.processInfo.environment["OUT"] ?? "/tmp"
+    let base: String = out + "/crop-" + what
+    try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: base + ".png"))
+    try? app.debugDescription.write(toFile: base + ".txt", atomically: true, encoding: .utf8)
+    print("PRESS snap \(what)")
+  }
+  func pastSheets(_ app: XCUIApplication) {
     let board = XCUIApplication(bundleIdentifier: "com.apple.springboard")
-    let past = { (app: XCUIApplication) in
-      for s in ["Continue", "Don’t Allow", "Not Now", "OK", "Done"] {
-        for a in [app, board] { let b = a.buttons[s].firstMatch; if b.exists, b.isHittable { b.tap(); Thread.sleep(forTimeInterval: 2) } }
+    for word in ["Continue", "Don’t Allow", "Not Now", "OK", "Done"] {
+      for owner in [app, board] {
+        let b: XCUIElement = owner.buttons[word].firstMatch
+        if b.exists && b.isHittable { b.tap(); Thread.sleep(forTimeInterval: 2) }
       }
     }
-    for (id, name) in [("com.apple.PreviewShell", "preview"), ("com.apple.DocumentsApp", "files")] {
-      let app = XCUIApplication(bundleIdentifier: id)
-      app.launch()
-      Thread.sleep(forTimeInterval: 5)
-      past(app)
-      snap("\(name)-start", app)
-      if name == "preview" { _ = tap(app, ["Open", "Browse", "Open File", "Browse Files"]) } else { _ = tap(app, ["Browse"]) }
-      past(app)
-      let place = app.descendants(matching: .any).matching(NSPredicate(format: "label ==[c] 'On My iPhone'")).firstMatch
-      if place.waitForExistence(timeout: 3), place.isHittable { place.tap(); Thread.sleep(forTimeInterval: 2) }
-      snap("\(name)-folder", app)
-      let file = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH[c] 'croptest'")).firstMatch
-      guard file.waitForExistence(timeout: 6) else { print("PRESS \(name): the picture is not there"); continue }
-      file.tap()
-      Thread.sleep(forTimeInterval: 5)
-      past(app)
-      snap("\(name)-open", app)
-      if !tap(app, ["Crop", "Crop Image"]) { _ = tap(app, ["Markup", "Edit", "More"]); snap("\(name)-more", app); _ = tap(app, ["Crop", "Crop Image"]) }
-      Thread.sleep(forTimeInterval: 2)
-      snap("\(name)-crop", app)
-      let box = app.windows.firstMatch.frame
-      // Wherever the picture is: the 4 corners of the biggest image on the screen.
-      let art = app.images.allElementsBoundByIndex.map { $0.frame }.filter { $0.width > 150 && $0.height > 150 }.max { $0.width * $0.height < $1.width * $1.height } ?? box.insetBy(dx: 20, dy: 200)
-      print("PRESS \(name) art \(art)")
-      for (a, b) in [((art.minX, art.minY), (art.minX + 70, art.minY + 60)), ((art.maxX, art.maxY), (art.maxX - 70, art.maxY - 60)), ((art.midX, art.midY), (art.midX - 40, art.midY - 30))] { pull(app, a, b); snap("\(name)-pulled", app) }
+  }
+  func named(_ app: XCUIApplication, _ test: String) -> XCUIElement {
+    return app.descendants(matching: .any).matching(NSPredicate(format: test)).firstMatch
+  }
+  func cropIn(_ id: String, _ name: String) {
+    let app = XCUIApplication(bundleIdentifier: id)
+    app.launch()
+    Thread.sleep(forTimeInterval: 5)
+    pastSheets(app)
+    keep(app, name + "-1-start")
+    _ = tap(app, name == "preview" ? ["Open", "Browse", "Open File", "Browse Files"] : ["Browse"])
+    pastSheets(app)
+    let place = named(app, "label ==[c] 'On My iPhone'")
+    if place.waitForExistence(timeout: 3) && place.isHittable { place.tap(); Thread.sleep(forTimeInterval: 2) }
+    keep(app, name + "-2-folder")
+    let file = named(app, "label BEGINSWITH[c] 'croptest'")
+    if !file.waitForExistence(timeout: 6) { print("PRESS \(name): the picture is not there"); return }
+    file.tap()
+    Thread.sleep(forTimeInterval: 5)
+    pastSheets(app)
+    keep(app, name + "-3-open")
+    if !tap(app, ["Crop", "Crop Image"]) {
+      _ = tap(app, ["Markup", "Edit", "More"])
+      keep(app, name + "-4-more")
+      _ = tap(app, ["Crop", "Crop Image"])
     }
-    print("PRESS preview done")
+    Thread.sleep(forTimeInterval: 2)
+    keep(app, name + "-5-crop")
+    // The biggest picture on the screen: its corners are the crop box's.
+    var art: CGRect = app.windows.firstMatch.frame.insetBy(dx: 20, dy: 200)
+    var most: CGFloat = 0
+    for image in app.images.allElementsBoundByIndex {
+      let f: CGRect = image.frame
+      if f.width > 150 && f.height > 150 && f.width * f.height > most { art = f; most = f.width * f.height }
+    }
+    print("PRESS \(name) art \(art)")
+    let topLeft: (CGFloat, CGFloat) = (art.minX, art.minY)
+    let topLeftIn: (CGFloat, CGFloat) = (art.minX + 70, art.minY + 60)
+    pull(app, topLeft, topLeftIn)
+    keep(app, name + "-6-top-left")
+    let bottomRight: (CGFloat, CGFloat) = (art.maxX, art.maxY)
+    let bottomRightIn: (CGFloat, CGFloat) = (art.maxX - 70, art.maxY - 60)
+    pull(app, bottomRight, bottomRightIn)
+    keep(app, name + "-7-bottom-right")
   }
   /// The screenshot editor: the Mac takes the screenshot when it reads "shoot now".
   func testShot() {
