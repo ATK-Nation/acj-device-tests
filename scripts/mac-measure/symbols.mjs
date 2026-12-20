@@ -32,6 +32,23 @@ try {
 } catch (e) {
   fail(`the measuring tool did not build: ${String(e.stderr || e.message).slice(0, 400)}`);
 }
+// `symbols.mjs shape`: the outline of the lock symbols as row runs (Andy, 2026-12-20).
+if (process.argv[2] === "shape") {
+  const LOCKS = ["lock.fill", "lock.open.fill", "lock", "lock.open"];
+  const out = {};
+  for (const weight of ["regular", "semibold"]) {
+    try {
+      const { stdout } = await run(`${OUT}/SFMeasure`, ["spans", weight, "200", ...LOCKS], { timeout: 300_000, maxBuffer: 64 << 20 });
+      out[weight] = JSON.parse(stdout);
+    } catch (e) {
+      fail(`the lock outline could not be measured at ${weight}: ${String(e.stderr || e.message).slice(0, 300)}`);
+    }
+  }
+  writeFileSync(`${OUT}/lock-shape.json`, JSON.stringify(out));
+  writeFileSync(`${OUT}/summary.md`, `# SF Symbols lock outline\n\nMeasured ${LOCKS.join(", ")} at 200 pt, regular and semibold.\n`);
+  console.log("measured the lock outline");
+  process.exit(0);
+}
 const sizes = {};
 for (const pt of [100, 17]) {
   try {

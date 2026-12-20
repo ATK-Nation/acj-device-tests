@@ -7,14 +7,24 @@
 import AppKit
 import Foundation
 
-let args = Array(CommandLine.arguments.dropFirst())
+var args = Array(CommandLine.arguments.dropFirst())
+// "spans <weight> <pt> <names...>": the ink of each pixel row as [start, end] runs, so a SHAPE
+// (the lock's body, corners and arm, Andy 2026-12-20: "how Apple does their lock") can be
+// redrawn from its proportions. Still numbers only.
+let spans = args.first == "spans"
+var weight = NSFont.Weight.regular
+if spans {
+  args.removeFirst()
+  let w = args.removeFirst()
+  weight = ["ultralight": .ultraLight, "light": .light, "regular": .regular, "medium": .medium, "semibold": .semibold, "bold": .bold][w] ?? .regular
+}
 let pointSize = CGFloat(Double(args.first ?? "100") ?? 100)
 var rows: [[String: Any]] = []
-let scale: CGFloat = 4
+let scale: CGFloat = spans ? 1 : 4
 
 for name in args.dropFirst() {
   guard let base = NSImage(systemSymbolName: name, accessibilityDescription: nil),
-        let img = base.withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: pointSize, weight: .regular)) else {
+        let img = base.withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: pointSize, weight: weight)) else {
     rows.append(["name": name, "missing": true]); continue
   }
   let size = img.size
@@ -28,6 +38,22 @@ for name in args.dropFirst() {
   img.draw(in: NSRect(origin: .zero, size: size))
   NSGraphicsContext.restoreGraphicsState()
 
+  if spans {
+    var lines: [[Int]] = []
+    for y in 0..<h {
+      var line: [Int] = [y]
+      var inside = false
+      for x in 0..<w {
+        let on = data[(y * w + x) * 4 + 3] > 127
+        if on != inside { line.append(x); inside = on }
+      }
+      if inside { line.append(w) }
+      if line.count > 1 { lines.append(line) }
+    }
+    let ar = img.alignmentRect
+    rows.append(["name": name, "image": [w, h], "align": [ar.minX, ar.minY, ar.width, ar.height].map { Double($0) }, "rows": lines])
+    continue
+  }
   var W = 0.0, X = 0.0, Y = 0.0, x0 = w, x1 = 0, y0 = h, y1 = 0
   var runs: [Int: Int] = [:]
   for y in 0..<h {
