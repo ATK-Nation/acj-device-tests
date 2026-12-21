@@ -1,0 +1,261 @@
+// What does iPhone Safari's keyboard, or its own bar, cover on our pages?
+// Read docs/team-memory/iphone-sim-test.md. Started with
+//   pnpm device-tests:run keyboard   (optional) -f only=filters  -f image=xcode-27  -f fix=yes
+//
+// run.mjs drives Safari with Apple's driver, which never focuses a text box, so the
+// keyboard never opens there. This one taps the glass (keyboard/Finger.swift), so the
+// keyboard is the real one. The checks are in keyboard/checks.mjs.
+//
+// The pages come THROUGH this Mac: a small server here fetches each one from
+// aicodejobs.com, adds a script that answers questions about the page, and passes it to
+// the iPhone. Nothing is ever saved: every request that is not a plain read stops here.
+// With --fix yes it also adds the keyboard fix of THIS copy (src/lib/keyboard-room.ts),
+// so a fix is proved in real Safari before it is released.
+//
+// Exit 0: nothing is covered. Exit 1: something is. Exit 2: COULD NOT CHECK, with the cause.
+import { spawn, spawnSync } from "node:child_process";
+import { appendFileSync, copyFileSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import { stripTypeScriptTypes } from "node:module";
+import { resolve } from "node:path";
+
+const OUT = resolve("iphone-keyboard-output");
+mkdirSync(OUT, { recursive: true });
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const args = process.argv.slice(2);
+const opt = (name, or = "") => (args.includes(name) && args[args.indexOf(name) + 1]) || or;
+const SITE = opt("--base", "https://aicodejobs.com").replace(/\/$/, "");
+const phoneKey = opt("--phone", "iphone");
+const only = opt("--only").split(",").map((s) => s.trim()).filter(Boolean);
+const fix = opt("--fix") === "yes";
+
+const lines = [];
+const say = (s) => (console.log(s), lines.push(s));
+const summary = () => {
+  writeFileSync(`${OUT}/summary.md`, lines.join("\n"));
+  if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, "```\n" + lines.join("\n") + "\n```\n");
+};
+const stop = (cause) => {
+  say(`COULD NOT CHECK: ${cause}`);
+  summary();
+  process.exit(2);
+};
+if (process.platform !== "darwin") stop(`this needs a Mac, and this is ${process.platform}`);
+const run = (cmd, a, { must, ms = 300_000, cwd } = {}) => {
+  const r = spawnSync(cmd, a, { encoding: "utf8", timeout: ms, maxBuffer: 256 << 20, cwd });
+  if (r.status !== 0 && must) stop(`${must}: ${String(r.stderr || r.stdout || r.error?.message).trim().slice(-1500)}`);
+  return { ok: r.status === 0, text: r.stdout ?? "", all: `${r.stdout ?? ""}\n${r.stderr ?? ""}` };
+};
+
+// ── the iPhone
+const KINDS = { small: /^iPhone (SE|\d+e)\b/, iphone: /^iPhone \d+$/, promax: /^iPhone \d+ Pro Max$/ };
+if (!KINDS[phoneKey]) stop(`unknown phone ${phoneKey}. Use: ${Object.keys(KINDS).join(", ")}`);
+const list = JSON.parse(run("xcrun", ["simctl", "list", "devices", "available", "-j"], { must: "the simulator list" }).text).devices;
+const found = Object.entries(list)
+  .map(([os, d]) => ({ v: (/iOS-(\d+)-(\d+)/.exec(os) ?? []).slice(1).map(Number), d: d.filter((x) => KINDS[phoneKey].test(x.name)) }))
+  .filter((r) => r.v[0] >= 26 && r.d.length)
+  .sort((a, b) => b.v[0] - a.v[0] || b.v[1] - a.v[1]);
+if (!found.length) stop(`no ${phoneKey} iPhone with iOS 26 or later here. Found: ${Object.values(list).flat().map((d) => d.name).join(", ")}`);
+const phone = found[0].d.sort((a, b) => b.name.localeCompare(a.name, "en", { numeric: true }))[0];
+const name = `${phone.name}, iOS ${found[0].v.join(".")}`;
+say(`${name}${fix ? ", with this copy's fix added" : ""}, pages from ${SITE}`);
+
+// The simulator types with the Mac's own keyboard unless told not to, and then the
+// iPhone's keyboard never shows. Off, before it starts.
+run("defaults", ["write", "com.apple.iphonesimulator", "ConnectHardwareKeyboard", "-bool", "false"]);
+const simctl = (...a) => run("xcrun", ["simctl", ...a]);
+const boot = () => {
+  if (phone.state !== "Booted") simctl("boot", phone.udid);
+  run("xcrun", ["simctl", "bootstatus", phone.udid, "-b"], { must: "starting the iPhone", ms: 600_000 });
+};
+
+// ── the pages, through this Mac
+const jobs = []; // questions waiting for the page
+const waiting = new Map();
+let page = null; // the page now on screen (its own random number)
+let pageUrl = "";
+let poll = null;
+const cache = new Map();
+const AGENT = `<script>(()=>{const me=Math.random().toString(36).slice(2);const go=async()=>{for(;;){try{const r=await fetch("/__ask?me="+me+"&at="+encodeURIComponent(location.pathname),{cache:"no-store"});const q=await r.json();if(q.n===undefined)continue;let v,e;try{v=await(0,eval)("("+q.js+")")}catch(x){e=String(x)}await fetch("/__answer",{method:"POST",body:JSON.stringify({n:q.n,v,e})})}catch(x){await new Promise(r=>setTimeout(r,300))}}};window.addEventListener("load",()=>setTimeout(go,50))})()</script>`;
+const HEAD = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">`;
+const FIX = fix ? fixTags() : "";
+function fixTags() {
+  // The fix's own two files, as this copy has them. Both are already sent to every visitor.
+  const js = stripTypeScriptTypes(readFileSync("src/lib/keyboard-room.ts", "utf8")).replace(/^export /gm, "");
+  return `<style>${readFileSync("src/app/keyboard-room.css", "utf8")}</style><script type="module">${js}\nstartKeyboardRoom();</script>`;
+}
+const { TEST_PAGES } = await import("./keyboard/checks.mjs");
+const send = (res, code, body, type = "application/json") => {
+  res.writeHead(code, { "content-type": type, "cache-control": "no-store" });
+  res.end(body);
+};
+const server = createServer(async (req, res) => {
+  try {
+    const url = new URL(req.url, "http://127.0.0.1");
+    if (url.pathname === "/__ask") {
+      const me = url.searchParams.get("me");
+      if (me !== page) { page = me; pageUrl = url.searchParams.get("at"); }
+      if (poll) send(poll, 200, "{}");
+      const job = jobs.shift();
+      if (job) { poll = null; return send(res, 200, JSON.stringify(job)); }
+      poll = res;
+      res.on("close", () => { if (poll === res) poll = null; });
+      return setTimeout(() => { if (poll === res) { poll = null; send(res, 200, "{}"); } }, 15_000);
+    }
+    if (url.pathname === "/__answer") {
+      let body = "";
+      for await (const c of req) body += c;
+      const a = JSON.parse(body);
+      waiting.get(a.n)?.(a);
+      return send(res, 200, "{}");
+    }
+    if (TEST_PAGES[url.pathname]) return send(res, 200, HEAD + AGENT + FIX + TEST_PAGES[url.pathname], "text/html; charset=utf-8");
+    if (req.method !== "GET" && req.method !== "HEAD") return send(res, 204, "");
+    const key = req.url + "|" + (req.headers.rsc ?? "") + "|" + (req.headers["next-router-state-tree"] ?? "");
+    let got = cache.get(key);
+    if (!got) {
+      const headers = {};
+      for (const [k, v] of Object.entries(req.headers)) if (!/^(host|connection|accept-encoding|cookie|origin|referer|if-|sec-)/.test(k)) headers[k] = v;
+      const r = await fetch(SITE + req.url, { headers, redirect: "manual", signal: AbortSignal.timeout(40_000) });
+      const type = r.headers.get("content-type") ?? "application/octet-stream";
+      let body = Buffer.from(await r.arrayBuffer());
+      if (type.startsWith("text/html")) body = Buffer.from(body.toString("utf8").replace(/<head([^>]*)>/, (m) => m + AGENT).replace("</head>", () => FIX + "</head>"));
+      const out = { "content-type": type };
+      for (const h of ["location", "vary", "x-nextjs-redirect"]) if (r.headers.get(h)) out[h] = r.headers.get(h).replace(SITE, "");
+      if (url.pathname.startsWith("/_next/static")) out["cache-control"] = "public, max-age=3600";
+      got = { code: r.status, out, body };
+      if (r.ok && url.pathname.startsWith("/_next/")) cache.set(key, got);
+    }
+    res.writeHead(got.code, got.out);
+    res.end(got.body);
+  } catch (e) {
+    if (!res.headersSent) send(res, 502, String(e));
+  }
+});
+await new Promise((r) => server.listen(0, "127.0.0.1", r));
+const HERE = `http://127.0.0.1:${server.address().port}`;
+
+// ── the finger
+const DIR = `${OUT}/build`;
+const ORDERS = "/tmp/keyboard-orders";
+rmSync(ORDERS, { recursive: true, force: true });
+mkdirSync(DIR, { recursive: true });
+mkdirSync(ORDERS, { recursive: true });
+for (const f of ["project.yml", "Host.swift", "Finger.swift"]) copyFileSync(`scripts/iphone-sim/keyboard/${f}`, `${DIR}/${f}`);
+for (const f of ["Fingers.h", "Fingers.m"]) copyFileSync(`scripts/mac-measure/ios-press/${f}`, `${DIR}/${f}`);
+const booting = spawn("xcrun", ["simctl", "boot", phone.udid], { stdio: "ignore" });
+await new Promise((r) => booting.on("exit", r));
+phone.state = "Booted";
+if (!run("xcodegen", ["--version"]).ok) run("brew", ["install", "xcodegen"], { must: "installing xcodegen", ms: 600_000 });
+run("xcodegen", ["generate"], { must: "making the Xcode project", cwd: DIR });
+const base = ["-project", "KeyboardLab.xcodeproj", "-scheme", "Finger", "-destination", `id=${phone.udid}`, "-derivedDataPath", "/tmp/keyboard-lab"];
+const built = run("xcodebuild", ["build-for-testing", ...base], { ms: 900_000, cwd: DIR });
+if (!built.ok) stop(`building the finger: ${[...new Set(built.all.match(/^.*error:.*$/gm) ?? [built.all.slice(-1500)])].join("\n")}`);
+boot();
+for (const [domain, key] of [["-g", "com.apple.TipKit.HideAllTips"], ["com.apple.mobilesafari", "com.apple.TipKit.HideAllTips"], ["com.apple.keyboard.preferences", "DidShowContinuousPathIntroduction"], ["com.apple.keyboard.preferences", "KeyboardContinuousPathEnabled"], ["com.apple.Preferences", "DidShowContinuousPathIntroduction"]])
+  simctl("spawn", phone.udid, "defaults", "write", domain, key, "-bool", key.endsWith("Enabled") ? "NO" : "YES");
+
+let fingerLog = "";
+let fingerGone = null;
+const finger = spawn("xcodebuild", ["test-without-building", ...base], { cwd: DIR, env: { ...process.env, TEST_RUNNER_ORDERS: ORDERS } });
+finger.stdout.on("data", (d) => (fingerLog += d));
+finger.stderr.on("data", (d) => (fingerLog += d));
+finger.on("exit", (c) => (fingerGone = c ?? "stopped"));
+let orderNo = 0;
+const answered = async (n, ms) => {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    try {
+      const a = JSON.parse(readFileSync(`${ORDERS}/answer.json`, "utf8"));
+      if (a.n === n) return a;
+    } catch { /* not written yet */ }
+    if (fingerGone !== null) throw new Error(`the finger stopped (${fingerGone}): ${fingerLog.slice(-1200)}`);
+    await sleep(40);
+  }
+  throw new Error(`the finger did not answer in ${ms / 1000} s: ${fingerLog.slice(-600)}`);
+};
+const order = async (o, ms = 90_000) => {
+  const n = ++orderNo;
+  writeFileSync(`${ORDERS}/next.json`, JSON.stringify({ ...o, n }));
+  renameSync(`${ORDERS}/next.json`, `${ORDERS}/order.json`);
+  const a = await answered(n, ms);
+  if (a.error) throw new Error(a.error);
+  return a;
+};
+try { await answered(0, 300_000); } catch (e) { stop(e.message); }
+
+// ── what a check can do
+let askNo = 0;
+const ask = (fn, ...a) => {
+  const n = ++askNo;
+  const js = typeof fn === "string" ? fn : `(${fn})(${a.map((x) => JSON.stringify(x)).join(",")})`;
+  const job = { n, js };
+  if (poll) { const p = poll; poll = null; send(p, 200, JSON.stringify(job)); } else jobs.push(job);
+  return new Promise((ok, no) => {
+    const t = setTimeout(() => { waiting.delete(n); const i = jobs.indexOf(job); if (i >= 0) jobs.splice(i, 1); no(new Error("the page did not answer in 25 s")); }, 25_000);
+    waiting.set(n, (r) => { clearTimeout(t); waiting.delete(n); r.e ? no(new Error(r.e)) : ok(r.v); });
+  });
+};
+let way = "upright";
+const place = {}; // where the page's own 0,0 sits on the glass, each way
+let shots = 0;
+const phoneTool = {
+  name, fix, ask, order, sleep, say,
+  get way() { return way; },
+  async open(path) {
+    const before = page;
+    jobs.length = 0;
+    await order({ do: "open", url: HERE + path });
+    for (let i = 0; page === before; i++) { if (i > 300) throw new Error(`${path} did not open`); await sleep(100); }
+    for (let i = 0; i < 30; i++) { if (i > 1 && !(await ask("!!document.querySelector('.animate-pulse')"))) break; await sleep(300); }
+    await sleep(700);
+    return pageUrl;
+  },
+  async turn(to) {
+    if (to !== way) await order({ do: "turn", way: to });
+    way = to;
+    await sleep(800);
+  },
+  /** Finds the offset between the page and the glass, with a tap on a blank page. */
+  async aim() {
+    await this.open("/__blank");
+    const at = way === "upright" ? [150, 400] : [400, 180];
+    await order({ do: "path", path: [...at, 0, ...at, 0.08] });
+    await sleep(500);
+    const t = await ask("window.touched");
+    if (!t) throw new Error("the finger's tap never reached the page");
+    place[way] = [at[0] - t[0], at[1] - t[1]];
+    say(`  ${way}: the page starts at ${place[way].map(Math.round)} on the glass`);
+  },
+  async tapAt(x, y, hold = 0.08) {
+    const v = await ask("[visualViewport.offsetLeft, visualViewport.offsetTop, visualViewport.scale]");
+    const gx = (x - v[0]) * v[2] + place[way][0], gy = (y - v[1]) * v[2] + place[way][1];
+    await order({ do: "path", path: [gx, gy, 0, gx, gy, hold] });
+  },
+  async swipe(x, from, to) {
+    const p = [];
+    for (let i = 0; i <= 12; i++) p.push(x + place[way][0], from + ((to - from) * i) / 12 + place[way][1], i * 0.02);
+    await order({ do: "path", path: p });
+    await sleep(900);
+  },
+  async shot(label) {
+    const file = `${phoneKey}-${String(++shots).padStart(2, "0")}-${label.replace(/[^a-z0-9]+/gi, "-").toLowerCase()}${way === "sideways" ? "-sideways" : ""}.png`;
+    simctl("io", phone.udid, "screenshot", `${OUT}/${file}`);
+    if (way === "sideways") run("sips", ["-r", "270", `${OUT}/${file}`]);
+    return file;
+  },
+  async keyboard() { return order({ do: "keyboard" }); },
+  async theme(t) { simctl("ui", phone.udid, "appearance", t); await sleep(600); },
+};
+
+const { runChecks } = await import("./keyboard/checks.mjs");
+let result;
+try { result = await runChecks(phoneTool, only); } catch (e) { stop(`${e.message}\n${e.stack}`); }
+try { await order({ do: "quit" }, 5000); } catch { /* it is done anyway */ }
+finger.kill();
+rmSync(DIR, { recursive: true, force: true });
+writeFileSync(`${OUT}/report.json`, JSON.stringify(result, null, 2));
+say(`\n${name}: ${result.length} checks, ${result.filter((r) => r.status === "covered").length} covered, ${result.filter((r) => r.status === "could not check").length} could not be checked.`);
+summary();
+server.close();
+process.exit(result.some((r) => r.status === "covered") ? 1 : result.some((r) => r.status === "could not check") ? 2 : 0);

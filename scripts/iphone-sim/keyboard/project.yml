@@ -1,0 +1,35 @@
+# Made into an Xcode project by ../keyboard.mjs (xcodegen), on GitHub's Mac.
+name: KeyboardLab
+options:
+  deploymentTarget:
+    iOS: "26.0"
+settings:
+  CODE_SIGNING_ALLOWED: "NO"
+  SWIFT_VERSION: "5.0"
+  GENERATE_INFOPLIST_FILE: "YES"
+targets:
+  KeyboardLab:
+    type: application
+    platform: iOS
+    sources: [Host.swift]
+    settings:
+      PRODUCT_BUNDLE_IDENTIFIER: com.example.keyboardlab
+      INFOPLIST_KEY_UILaunchScreen_Generation: "YES"
+  Finger:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [Finger.swift, Fingers.h, Fingers.m]
+    dependencies:
+      - target: KeyboardLab
+    settings:
+      PRODUCT_BUNDLE_IDENTIFIER: com.example.keyboardlab.tests
+      TEST_TARGET_NAME: KeyboardLab
+      SWIFT_OBJC_BRIDGING_HEADER: Fingers.h
+schemes:
+  Finger:
+    build:
+      targets:
+        KeyboardLab: all
+        Finger: [test]
+    test:
+      targets: [Finger]
