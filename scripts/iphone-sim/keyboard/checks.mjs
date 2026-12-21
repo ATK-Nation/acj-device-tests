@@ -1,12 +1,15 @@
 // What keyboard.mjs checks, page by page. `p` is the iPhone (phoneTool in keyboard.mjs).
 // Signed-out public pages only.
 
+const BOXES = (box, send, around = "") => `<body style="margin:0;font:16px system-ui"><button id="go" style="position:fixed;top:120px;left:20px;width:200px;height:60px" onclick="document.querySelector('input').focus()">Open</button><div id="box" style="${around}"><input aria-label="a box" style="font-size:16px;${box}"><button id="send" style="${send}">Send</button></div>`;
 /** Pages served from the Mac itself: a blank one to aim with, and the self-test. */
 export const TEST_PAGES = {
   "/__blank": `<body style="margin:0;height:100vh"><script>addEventListener("touchstart",e=>{window.touched=[e.touches[0].clientX,e.touches[0].clientY]})</script>`,
-  // One box the keyboard must cover, and one it cannot. The check has to say so.
-  "/__covered": `<body style="margin:0;font:16px system-ui"><button id="go" style="position:fixed;top:120px;left:20px;width:200px;height:60px" onclick="document.querySelector('input').focus()">Open</button><div style="position:fixed;left:0;right:0;bottom:0"><input aria-label="low box" style="font-size:16px"><button id="send">Send</button></div>`,
-  "/__clear": `<body style="margin:0;font:16px system-ui"><button id="go" style="position:fixed;top:120px;left:20px;width:200px;height:60px" onclick="document.querySelector('input').focus()">Open</button><div style="position:fixed;left:0;right:0;top:200px"><input aria-label="high box" style="font-size:16px"><button id="send">Send</button></div>`,
+  // The check must call the first one covered and the other two clear. The third lifts its
+  // own box the way a page can, to prove those numbers mean the same in real Safari.
+  "/__covered": BOXES("position:fixed;left:0;top:200px", "position:fixed;left:0;bottom:0"),
+  "/__clear": BOXES("position:fixed;left:0;top:200px", "position:fixed;left:0;top:240px"),
+  "/__lifted": BOXES("position:absolute;left:0;top:8px", "position:absolute;left:0;bottom:8px", "position:fixed;left:0;right:0;bottom:0;height:500px;background:#cde") + `<div id="top" style="position:fixed;top:0;bottom:0;width:0"></div><script>const v=visualViewport,lift=()=>{const a=document.querySelector("#top").getBoundingClientRect(),end=a.top+v.offsetTop+v.height;box.style.bottom=Math.max(0,a.bottom-end)+"px";box.style.height=Math.min(500,v.height-16)+"px"};v.addEventListener("resize",lift);v.addEventListener("scroll",lift)</script>`,
 };
 
 // ── run inside the page ─────────────────────────────────────────────────────
@@ -26,12 +29,17 @@ const LOOK = `((q) => {
   if (!e) return null;
   const r = e.getBoundingClientRect();
   const v = visualViewport;
+  // Once Safari slides the view, every box is counted from the top of what you see, and
+  // offsetTop is counted from the page. A fixed box at the very top says how far that is.
+  let p = window.__top;
+  if (!p || !p.isConnected) { p = window.__top = document.createElement("i"); p.style.cssText = "position:fixed;top:0;left:0;width:0;height:0"; document.body.append(p); }
+  const seenTop = p.getBoundingClientRect().top + v.offsetTop;
   const cx = Math.min(innerWidth - 1, Math.max(0, r.left + r.width / 2)), cy = r.top + Math.min(r.height / 2, 20);
   const top = document.elementFromPoint(cx, cy);
   return {
     what: (e.getAttribute("aria-label") || e.innerText || e.placeholder || e.name || e.tagName).trim().slice(0, 40), tag: e.tagName,
     x: r.left + r.width / 2, y: r.top + r.height / 2, top: r.top, bottom: r.bottom, left: r.left, right: r.right,
-    view: [v.offsetTop, v.offsetTop + v.height], scale: v.scale, inner: [innerWidth, innerHeight], root: document.documentElement.clientHeight, scrollY, pageTop: v.pageTop,
+    view: [seenTop, seenTop + v.height], slid: v.offsetTop, scale: v.scale, inner: [innerWidth, innerHeight], root: document.documentElement.clientHeight, scrollY, pageTop: v.pageTop,
     over: top && top !== e && !e.contains(top) && !top.contains(e) ? (top.tagName + "." + String(top.className).slice(0, 60)) : "",
   };
 })`;
@@ -102,7 +110,7 @@ export async function runChecks(p, only) {
     const l = await look(p, "typing");
     const h = hidden(l);
     if (h) notes.push(`the box you type in: ${h}`);
-    info.push(`box ${JSON.stringify(l && [l.what, Math.round(l.top), Math.round(l.bottom), l.view.map(Math.round), l.root, Math.round(l.scrollY)])}, keys ${k.keys.map(Math.round)}`);
+    info.push(`box ${JSON.stringify(l && [l.what, Math.round(l.top), Math.round(l.bottom), l.view.map(Math.round), l.root, Math.round(l.scrollY), Math.round(l.slid)])}, keys ${k.keys.map(Math.round)}`);
     if (button) {
       const b = await look(p, button);
       const hb = hidden(b);
@@ -122,35 +130,44 @@ export async function runChecks(p, only) {
   // ── the self-test: the check must catch a covered box, and pass a clear one
   await p.aim();
   if (!only.length || only.includes("self-test")) {
-    for (const [page, want] of [["/__covered", true], ["/__clear", false]]) {
+    for (const [page, want] of [["/__covered", true], ["/__clear", false], ["/__lifted", false]]) {
       await p.open(page);
       await tap({ css: "#go" });
       const k = await keys();
       if (!k) throw new Error("the on-screen keyboard never opened, so no picture here would mean anything");
       await p.sleep(600);
-      const l = await look(p, "typing"), b = await look(p, { css: "#send" });
+      const l = await look(p, "typing"), b = await look(p, { css: "#send" }), h = hidden(l) || hidden(b);
       const pic = await p.shot(`self-test-${page.slice(3)}`);
-      p.say(`  self-test ${page}: keys ${k.keys.map(Math.round)}, box ${Math.round(l.top)}-${Math.round(l.bottom)}, view ${l.view.map(Math.round)}, root ${l.root}, inner ${l.inner}; ${hidden(b) || "clear"} ${pic}`);
-      out.selfTest = { ...(out.selfTest ?? {}), [page]: { hidden: hidden(b), want } };
+      p.say(`  self-test ${page}: ${h || "clear"}; keys ${k.keys.map(Math.round)}, box ${Math.round(l.top)}-${Math.round(l.bottom)}, send ${Math.round(b.top)}-${Math.round(b.bottom)}, seen ${l.view.map(Math.round)}, slid ${Math.round(l.slid)}, root ${l.root}, inner ${l.inner} ${pic}`);
+      if (!!h !== want) throw new Error(`the self-test is wrong: ${page} must be ${want ? "covered" : "clear"}, and the check says "${h || "clear"}". Nothing below would mean anything`);
     }
   }
 
   for (const way of ["upright", "sideways"]) {
     if (way === "sideways" && !only.includes("sideways") && only.length) break;
     if (way === "sideways") { await p.turn("sideways"); await p.aim(); }
-    await one("filters", "/builders", async () => {
-      p.say(`    bars: ${JSON.stringify((await p.order({ do: "bars" })).bars)}`);
-      await tap({ text: "Filters", exact: false, css: "button[aria-haspopup=dialog]" });
-      const pics = [await p.shot("filters-open")];
+    // Safari's bar is big on a new page and shrinks as you scroll down. Dark, then light.
+    for (const [check, scrolled, theme] of [["filters", false, "dark"], ["filters, bar shrunk", true, "dark"], ["filters, light", false, "light"]]) await one(check, "/builders", async () => {
+      await p.theme(theme);
+      const mid = await look(p, { css: "body" });
+      if (scrolled) for (let i = 0; i < 3; i++) await p.swipe(mid.inner[0] / 2, mid.inner[1] * 0.75, mid.inner[1] * 0.25);
+      const bars = async (when) => p.say(`    ${when}: the page shows ${await p.ask("[innerWidth, innerHeight, visualViewport.height, document.documentElement.clientHeight, scrollY].map(Math.round)")}, bars ${JSON.stringify((await p.order({ do: "bars" })).bars)}`);
+      await bars("before");
+      const button = { text: "Filters", exact: false, css: "button[aria-haspopup=dialog]" };
+      const at = await look(p, button);
+      if (!at || at.bottom < at.view[0] || at.top > at.view[1]) { p.say("    the Filters button is not on the screen here"); await p.shot(`${check}-no-button`); }
+      await tap(button);
+      const pics = [await p.shot(`${check}-open`)];
       const b = await look(p, { css: "[role=dialog] button", at: -1 });
-      p.say(`    ${JSON.stringify(b)}`);
-      p.say(`    bars: ${JSON.stringify((await p.order({ do: "bars" })).bars)}`);
+      await bars(`open, "${b.what}" at ${Math.round(b.top)}-${Math.round(b.bottom)}, ${Math.round(b.view[1] - b.bottom)}px above the end of what is seen`);
       const notes = [hidden(b)].filter(Boolean);
-      await p.swipe(b.x, b.top - 120, b.top - 420);
-      await p.swipe(b.x, b.top - 120, b.top - 420);
-      await p.swipe(b.x, b.top - 120, b.top - 420);
-      pics.push(await p.shot("filters-scrolled"));
-      row("filters", notes.length ? "covered" : "clear", notes, pics);
+      for (let i = 0; i < 4; i++) await p.swipe(b.x, b.top - 60, Math.max(b.view[0] + 90, b.top - 360));
+      pics.push(await p.shot(`${check}-scrolled`));
+      const end = await p.ask(`(() => { const d = [...document.querySelectorAll("[role=dialog]")].at(-1); if (!d) return null; const s = [d, ...d.querySelectorAll("*")].find((e) => /auto|scroll/.test(getComputedStyle(e).overflowY) && e.scrollHeight > e.clientHeight + 1); return s ? Math.round(s.scrollHeight - s.clientHeight - s.scrollTop) : 0; })()`);
+      if (end === null) notes.push("the sheet closed while scrolling it");
+      else if (end > 2) notes.push(`the sheet stops ${end}px before its end`);
+      row(check, notes.length ? "covered" : "clear", notes, pics);
+      await p.theme("dark");
     });
     await typing("filters box", "/builders", [{ text: "Filters", exact: false, css: "button[aria-haspopup=dialog]" }], { css: "[role=dialog] input:not([type=checkbox]):not([type=radio]):not([type=range])", at: -1 }, { css: "[role=dialog] button", at: -1 });
     await typing("feedback", "/", [{ css: "[data-floating-widget]" }], "typing", { text: "Send Feedback", css: "[role=dialog] button" });

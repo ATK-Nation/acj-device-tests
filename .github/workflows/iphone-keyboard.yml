@@ -4,7 +4,7 @@
 # a copy: its home is scripts/device-tests/workflows/ in the main repo
 # (docs/team-memory/iphone-sim-test.md). Start it from the main repo:
 #   node scripts/device-tests/publish.mjs --run keyboard
-#     (optional) -f image=xcode-27   -f only=filters,feedback   -f fix=yes
+#     (optional) -f image=xcode-27   -f only=filters,feedback
 #
 # It runs in the PUBLIC repo ATK-Nation/acj-device-tests, where GitHub bills no
 # minutes for a Mac. Start by hand only: no push, pull_request or schedule
@@ -27,10 +27,6 @@ on:
         description: "Checks to run, comma separated (default: all)"
         required: false
         default: ""
-      fix:
-        description: "yes = add this copy's keyboard fix to the live pages first"
-        required: false
-        default: ""
 
 permissions:
   contents: read
@@ -48,11 +44,10 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24
-      - run: node scripts/iphone-sim/keyboard.mjs --phone "$PHONE" --only "$ONLY" --fix "$FIX"
+      - run: node scripts/iphone-sim/keyboard.mjs --phone "$PHONE" --only "$ONLY"
         env:
           PHONE: ${{ matrix.phone }}
           ONLY: ${{ inputs.only }}
-          FIX: ${{ inputs.fix }}
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:

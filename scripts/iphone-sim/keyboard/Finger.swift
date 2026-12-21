@@ -5,6 +5,7 @@ import XCTest
 // never focuses a text box, so the keyboard would never open.
 final class Finger: XCTestCase {
   func testFinger() throws {
+    continueAfterFailure = true
     let dir = ProcessInfo.processInfo.environment["ORDERS"]!
     let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
     let order = "\(dir)/order.json", answer = "\(dir)/answer.json"
@@ -24,7 +25,7 @@ final class Finger: XCTestCase {
       switch what {
       case "quit": say(n, [:]); return
       case "open":
-        safari.launch()
+        if safari.state != .runningForeground { safari.launch() }
         XCUIDevice.shared.system.open(URL(string: o["url"] as! String)!)
         say(n, ["up": safari.wait(for: .runningForeground, timeout: 20)])
       case "path":

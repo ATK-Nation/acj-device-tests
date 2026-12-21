@@ -1,6 +1,6 @@
 // What does iPhone Safari's keyboard, or its own bar, cover on our pages?
 // Read docs/team-memory/iphone-sim-test.md. Started with
-//   pnpm device-tests:run keyboard   (optional) -f only=filters  -f image=xcode-27  -f fix=yes
+//   pnpm device-tests:run keyboard   (optional) -f only=filters  -f image=xcode-27
 //
 // run.mjs drives Safari with Apple's driver, which never focuses a text box, so the
 // keyboard never opens there. This one taps the glass (keyboard/Finger.swift), so the
@@ -9,14 +9,13 @@
 // The pages come THROUGH this Mac: a small server here fetches each one from
 // aicodejobs.com, adds a script that answers questions about the page, and passes it to
 // the iPhone. Nothing is ever saved: every request that is not a plain read stops here.
-// With --fix yes it also adds the keyboard fix of THIS copy (src/lib/keyboard-room.ts),
-// so a fix is proved in real Safari before it is released.
+// It never carries our own code: this runs in a PUBLIC repo (Andy, 2026-11-15). So a fix is
+// proved on this PC first (pnpm check:keyboard) and here once it is live.
 //
 // Exit 0: nothing is covered. Exit 1: something is. Exit 2: COULD NOT CHECK, with the cause.
 import { spawn, spawnSync } from "node:child_process";
 import { appendFileSync, copyFileSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
-import { stripTypeScriptTypes } from "node:module";
 import { resolve } from "node:path";
 
 const OUT = resolve("iphone-keyboard-output");
@@ -27,7 +26,6 @@ const opt = (name, or = "") => (args.includes(name) && args[args.indexOf(name) +
 const SITE = opt("--base", "https://aicodejobs.com").replace(/\/$/, "");
 const phoneKey = opt("--phone", "iphone");
 const only = opt("--only").split(",").map((s) => s.trim()).filter(Boolean);
-const fix = opt("--fix") === "yes";
 
 const lines = [];
 const say = (s) => (console.log(s), lines.push(s));
@@ -35,7 +33,9 @@ const summary = () => {
   writeFileSync(`${OUT}/summary.md`, lines.join("\n"));
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, "```\n" + lines.join("\n") + "\n```\n");
 };
+let fingerLog = "";
 const stop = (cause) => {
+  if (fingerLog) writeFileSync(`${OUT}/finger.log`, fingerLog.slice(-200_000));
   say(`COULD NOT CHECK: ${cause}`);
   summary();
   process.exit(2);
@@ -58,7 +58,7 @@ const found = Object.entries(list)
 if (!found.length) stop(`no ${phoneKey} iPhone with iOS 26 or later here. Found: ${Object.values(list).flat().map((d) => d.name).join(", ")}`);
 const phone = found[0].d.sort((a, b) => b.name.localeCompare(a.name, "en", { numeric: true }))[0];
 const name = `${phone.name}, iOS ${found[0].v.join(".")}`;
-say(`${name}${fix ? ", with this copy's fix added" : ""}, pages from ${SITE}`);
+say(`${name}, pages from ${SITE}`);
 
 // The simulator types with the Mac's own keyboard unless told not to, and then the
 // iPhone's keyboard never shows. Off, before it starts.
@@ -78,13 +78,7 @@ let poll = null;
 const cache = new Map();
 const AGENT = `<script>(()=>{const me=Math.random().toString(36).slice(2);const go=async()=>{for(;;){try{const r=await fetch("/__ask?me="+me+"&at="+encodeURIComponent(location.pathname),{cache:"no-store"});const q=await r.json();if(q.n===undefined)continue;let v,e;try{v=await(0,eval)("("+q.js+")")}catch(x){e=String(x)}await fetch("/__answer",{method:"POST",body:JSON.stringify({n:q.n,v,e})})}catch(x){await new Promise(r=>setTimeout(r,300))}}};window.addEventListener("load",()=>setTimeout(go,50))})()</script>`;
 const HEAD = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">`;
-const FIX = fix ? fixTags() : "";
-function fixTags() {
-  // The fix's own two files, as this copy has them. Both are already sent to every visitor.
-  const js = stripTypeScriptTypes(readFileSync("src/lib/keyboard-room.ts", "utf8")).replace(/^export /gm, "");
-  return `<style>${readFileSync("src/app/keyboard-room.css", "utf8")}</style><script type="module">${js}\nstartKeyboardRoom();</script>`;
-}
-const { TEST_PAGES } = await import("./keyboard/checks.mjs");
+const { TEST_PAGES, look, runChecks } = await import("./keyboard/checks.mjs");
 const send = (res, code, body, type = "application/json") => {
   res.writeHead(code, { "content-type": type, "cache-control": "no-store" });
   res.end(body);
@@ -109,7 +103,7 @@ const server = createServer(async (req, res) => {
       waiting.get(a.n)?.(a);
       return send(res, 200, "{}");
     }
-    if (TEST_PAGES[url.pathname]) return send(res, 200, HEAD + AGENT + FIX + TEST_PAGES[url.pathname], "text/html; charset=utf-8");
+    if (TEST_PAGES[url.pathname]) return send(res, 200, HEAD + AGENT + TEST_PAGES[url.pathname], "text/html; charset=utf-8");
     if (req.method !== "GET" && req.method !== "HEAD") return send(res, 204, "");
     const key = req.url + "|" + (req.headers.rsc ?? "") + "|" + (req.headers["next-router-state-tree"] ?? "");
     let got = cache.get(key);
@@ -119,7 +113,7 @@ const server = createServer(async (req, res) => {
       const r = await fetch(SITE + req.url, { headers, redirect: "manual", signal: AbortSignal.timeout(40_000) });
       const type = r.headers.get("content-type") ?? "application/octet-stream";
       let body = Buffer.from(await r.arrayBuffer());
-      if (type.startsWith("text/html")) body = Buffer.from(body.toString("utf8").replace(/<head([^>]*)>/, (m) => m + AGENT).replace("</head>", () => FIX + "</head>"));
+      if (type.startsWith("text/html")) body = Buffer.from(body.toString("utf8").replace(/<head([^>]*)>/, (m) => m + AGENT));
       const out = { "content-type": type };
       for (const h of ["location", "vary", "x-nextjs-redirect"]) if (r.headers.get(h)) out[h] = r.headers.get(h).replace(SITE, "");
       if (url.pathname.startsWith("/_next/static")) out["cache-control"] = "public, max-age=3600";
@@ -155,7 +149,6 @@ boot();
 for (const [domain, key] of [["-g", "com.apple.TipKit.HideAllTips"], ["com.apple.mobilesafari", "com.apple.TipKit.HideAllTips"], ["com.apple.keyboard.preferences", "DidShowContinuousPathIntroduction"], ["com.apple.keyboard.preferences", "KeyboardContinuousPathEnabled"], ["com.apple.Preferences", "DidShowContinuousPathIntroduction"]])
   simctl("spawn", phone.udid, "defaults", "write", domain, key, "-bool", key.endsWith("Enabled") ? "NO" : "YES");
 
-let fingerLog = "";
 let fingerGone = null;
 const finger = spawn("xcodebuild", ["test-without-building", ...base], { cwd: DIR, env: { ...process.env, TEST_RUNNER_ORDERS: ORDERS } });
 finger.stdout.on("data", (d) => (fingerLog += d));
@@ -193,7 +186,7 @@ const ask = (fn, ...a) => {
   if (poll) { const p = poll; poll = null; send(p, 200, JSON.stringify(job)); } else jobs.push(job);
   return new Promise((ok, no) => {
     const t = setTimeout(() => { waiting.delete(n); const i = jobs.indexOf(job); if (i >= 0) jobs.splice(i, 1); no(new Error("the page did not answer in 25 s")); }, 25_000);
-    waiting.set(n, (r) => { clearTimeout(t); waiting.delete(n); r.e ? no(new Error(r.e)) : ok(r.v); });
+    waiting.set(n, (r) => { clearTimeout(t); waiting.delete(n); if (r.e) no(new Error(r.e)); else ok(r.v); });
   });
 };
 let way = "upright";
@@ -202,12 +195,14 @@ const touch = (at, hold) => (player ? order({ do: "path", path: [...at, 0, ...at
 const place = {}; // where the page's own 0,0 sits on the glass, each way
 let shots = 0;
 const phoneTool = {
-  name, fix, ask, order, sleep, say,
+  name, ask, order, sleep, say,
   get way() { return way; },
   async open(path) {
     const before = page;
     jobs.length = 0;
-    await order({ do: "open", url: HERE + path });
+    // The first page comes from outside; after that the page itself goes on, as a link does.
+    if (before === null) await order({ do: "open", url: HERE + path });
+    else await ask(`(document.activeElement?.blur(), setTimeout(() => location.assign(${JSON.stringify(path)}), 250), 1)`);
     for (let i = 0; page === before; i++) { if (i > 300) throw new Error(`${path} did not open`); await sleep(100); }
     for (let i = 0; i < 30; i++) { if (i > 1 && !(await ask("!!document.querySelector('.animate-pulse')"))) break; await sleep(300); }
     await sleep(700);
@@ -236,8 +231,9 @@ const phoneTool = {
     say(`  ${way}: the page starts at ${place[way].map(Math.round)} on the glass`);
   },
   async tapAt(x, y, hold = 0.08) {
-    const v = await ask("[visualViewport.offsetLeft, visualViewport.offsetTop, visualViewport.scale]");
-    const gx = (x - v[0]) * v[2] + place[way][0], gy = (y - v[1]) * v[2] + place[way][1];
+    // Boxes are counted from the top of what is seen (checks.mjs), so that is the glass too.
+    const v = (await look(phoneTool, { css: "body" })).view[0];
+    const gx = x + place[way][0], gy = y - v + place[way][1];
     await touch([gx, gy], hold);
   },
   async swipe(x, from, to) {
@@ -256,11 +252,11 @@ const phoneTool = {
   async theme(t) { simctl("ui", phone.udid, "appearance", t); await sleep(600); },
 };
 
-const { runChecks } = await import("./keyboard/checks.mjs");
 let result;
 try { result = await runChecks(phoneTool, only); } catch (e) { stop(`${e.message}\n${e.stack}`); }
 try { await order({ do: "quit" }, 5000); } catch { /* it is done anyway */ }
 finger.kill();
+writeFileSync(`${OUT}/finger.log`, fingerLog.slice(-200_000));
 rmSync(DIR, { recursive: true, force: true });
 writeFileSync(`${OUT}/report.json`, JSON.stringify(result, null, 2));
 say(`\n${name}: ${result.length} checks, ${result.filter((r) => r.status === "covered").length} covered, ${result.filter((r) => r.status === "could not check").length} could not be checked.`);
