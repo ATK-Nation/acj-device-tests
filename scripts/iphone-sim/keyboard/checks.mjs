@@ -8,6 +8,9 @@ const PAGES = ["/", "/builders", "/jobs", "/jobs/in/remote", "/discover", "/disc
 const BOXES = (box, send, around = "") => `<body style="margin:0;font:16px system-ui"><button id="go" style="position:fixed;top:120px;left:20px;width:200px;height:60px" onclick="document.querySelector('input').focus()">Open</button><div id="box" style="${around}"><input aria-label="a box" style="font-size:16px;${box}"><button id="send" style="${send}">Send</button></div>`;
 /** Pages served from the Mac itself: a blank one to aim with, and the self-test. */
 export const TEST_PAGES = {
+  // Stripe's card boxes are a page of theirs inside ours. What does OUR page hear when one is tapped?
+  "/__frame": `<body style="margin:0;font:16px system-ui"><div style="position:fixed;left:0;right:0;bottom:0;height:300px;background:#cde"><input id="own" aria-label="our own box" style="position:absolute;top:16px;left:16px;font-size:16px;height:40px"><iframe id="card" style="position:absolute;top:120px;left:0;width:300px;height:80px;border:0"></iframe></div><script>window.heard=[];for(const n of ["focusin","focusout"])document.addEventListener(n,e=>heard.push(n+" "+e.target.tagName));for(const n of ["blur","focus"])window.addEventListener(n,()=>heard.push("window "+n));for(const n of ["resize","scroll"])visualViewport.addEventListener(n,()=>heard.push("view "+n+" "+Math.round(visualViewport.height)));card.src=location.href.replace("127.0.0.1","localhost").replace("__frame","__card")</script>`,
+  "/__card": `<body style="margin:0"><input aria-label="card" style="font-size:16px;height:50px;width:280px">`,
   "/__blank": `<body style="margin:0;height:100vh"><script>addEventListener("touchstart",e=>{window.touched=[e.touches[0].clientX,e.touches[0].clientY]})</script>`,
   // The check must call the first one covered and the other two clear. The third lifts its
   // own box the way a page can, to prove those numbers mean the same in real Safari.
@@ -159,6 +162,24 @@ export async function runChecks(p, only) {
       if (!!h !== want) throw new Error(`the self-test is wrong: ${page} must be ${want ? "covered" : "clear"}, and the check says "${h || "clear"}". Nothing below would mean anything`);
     }
   }
+
+  if (!only.length || only.includes("frame")) await one("frame", "/__frame", async () => {
+    // Not a check of our site: what Safari tells a page whose card box sits in a frame. keyboard-room.ts leans on the answer.
+    const heard = () => p.ask(`(() => { const h = window.heard.splice(0), r = card.getBoundingClientRect(); return { heard: h, on: document.activeElement.tagName, frame: [r.top, r.bottom].map(Math.round), seen: Math.round(visualViewport.height), slid: Math.round(visualViewport.offsetTop) }; })()`);
+    const pics = [];
+    await heard();
+    for (const [what, q] of [["from nothing, into the frame", "#card"], ["then our own box", "#own"], ["then the frame again, keys still up", "#card"]]) {
+      await tap({ css: q });
+      const k = await keys();
+      await p.sleep(900);
+      const h = await heard();
+      p.say(`  frame, ${what}: keys ${k ? k.keys.map(Math.round) : "none"}, ${JSON.stringify(h)}`);
+      pics.push(await p.shot(`frame-${q.slice(1)}`));
+      if (!k) throw new Error("the keyboard did not open");
+      if (q === "#card" && !(h.on === "IFRAME" && h.heard.includes("window blur"))) throw new Error("Safari does not tell the page about a tap in a frame: keyboard-room.ts cannot see the card box");
+    }
+    row("frame", "clear", [], pics);
+  });
 
   for (const way of ["upright", "sideways"]) {
     if (way === "sideways" && !only.includes("sideways") && only.length) break;

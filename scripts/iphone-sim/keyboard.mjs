@@ -103,7 +103,7 @@ const server = createServer(async (req, res) => {
       waiting.get(a.n)?.(a);
       return send(res, 200, "{}");
     }
-    if (TEST_PAGES[url.pathname]) return send(res, 200, HEAD + AGENT + TEST_PAGES[url.pathname], "text/html; charset=utf-8");
+    if (TEST_PAGES[url.pathname]) return send(res, 200, HEAD + (url.pathname === "/__card" ? "" : AGENT) + TEST_PAGES[url.pathname], "text/html; charset=utf-8");
     if (req.method !== "GET" && req.method !== "HEAD") return send(res, 204, "");
     const key = req.url + "|" + (req.headers.rsc ?? "") + "|" + (req.headers["next-router-state-tree"] ?? "");
     let got = cache.get(key);
