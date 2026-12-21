@@ -163,28 +163,6 @@ export async function runChecks(p, only) {
   for (const way of ["upright", "sideways"]) {
     if (way === "sideways" && !only.includes("sideways") && only.length) break;
     if (way === "sideways") { await p.turn("sideways"); await p.aim(); }
-    // Safari's bar is big on a new page and shrinks as you scroll down. Dark, then light.
-    for (const [check, scrolled, theme] of [["filters", false, "dark"], ["filters, bar shrunk", true, "dark"], ["filters, light", false, "light"]]) await one(check, "/builders", async () => {
-      if (theme === "light") await p.ask("document.documentElement.classList.add('light')");
-      const [wide, tall] = await p.ask("[innerWidth, innerHeight]");
-      if (scrolled) for (let i = 0; i < 3; i++) await p.swipe(wide / 2, tall * 0.75, tall * 0.25);
-      const bars = async (when) => p.say(`    ${when}: the page shows ${await p.ask("[innerWidth, innerHeight, visualViewport.height, document.documentElement.clientHeight, scrollY].map(Math.round)")}, bars ${JSON.stringify((await p.order({ do: "bars" })).bars)}`);
-      await bars("before");
-      const button = { text: "Filters", exact: false, css: "button[aria-haspopup=dialog]" };
-      const at = await look(p, button);
-      if (!at || at.bottom < at.view[0] || at.top > at.view[1]) { p.say("    the Filters button is not on the screen here"); await p.shot(`${check}-no-button`); }
-      await tap(button);
-      const pics = [await p.shot(`${check}-open`)];
-      const b = await look(p, { css: "[role=dialog] button", at: -1 });
-      await bars(`open, "${b.what}" at ${Math.round(b.top)}-${Math.round(b.bottom)}, ${Math.round(b.view[1] - b.bottom)}px above the end of what is seen`);
-      const notes = [hidden(b), ...await p.ask(BOTTOMS)].filter(Boolean);
-      for (let i = 0; i < 4; i++) await p.swipe(b.x, b.top - 60, Math.max(b.view[0] + 90, b.top - 360));
-      pics.push(await p.shot(`${check}-scrolled`));
-      const end = await p.ask(`(() => { const d = [...document.querySelectorAll("[role=dialog]")].at(-1); if (!d) return null; const s = [d, ...d.querySelectorAll("*")].find((e) => /auto|scroll/.test(getComputedStyle(e).overflowY) && e.scrollHeight > e.clientHeight + 1); return s ? Math.round(s.scrollHeight - s.clientHeight - s.scrollTop) : 0; })()`);
-      if (end === null) notes.push("the sheet closed while scrolling it");
-      else if (end > 2) notes.push(`the sheet stops ${end}px before its end`);
-      row(check, notes.length ? "covered" : "clear", notes, pics);
-    });
     // Everything at the bottom edge: with Safari's bar big, then small, then at the page's end.
     await one("bottom", "", async () => {
       const notes = [], pics = [];
@@ -203,6 +181,29 @@ export async function runChecks(p, only) {
         notes.push(...found.map((f) => `${path} ${f}`));
       }
       row("bottom", notes.length ? "covered" : "clear", notes, pics);
+    });
+    // Safari's bar is big on a new page and shrinks as you scroll down. Dark, then light.
+    for (const [check, scrolled, theme] of [["filters", false, "dark"], ["filters, bar shrunk", true, "dark"], ["filters, light", false, "light"]]) await one(check, "/builders", async () => {
+      if (theme === "light") await p.ask("document.documentElement.classList.add('light')");
+      const [wide, tall] = await p.ask("[innerWidth, innerHeight]");
+      if (scrolled) for (let i = 0; i < 3; i++) await p.swipe(wide / 2, tall * 0.75, tall * 0.25);
+      // Where Safari's own bar is takes the iPhone long to say, and is measured already: -f only=bars,filters asks again.
+      const bars = async (when) => p.say(`    ${when}: the page shows ${await p.ask("[innerWidth, innerHeight, visualViewport.height, document.documentElement.clientHeight, scrollY].map(Math.round)")}${only.includes("bars") ? `, bars ${JSON.stringify((await p.order({ do: "bars" })).bars)}` : ""}`);
+      await bars("before");
+      const button = { text: "Filters", exact: false, css: "button[aria-haspopup=dialog]" };
+      const at = await look(p, button);
+      if (!at || at.bottom < at.view[0] || at.top > at.view[1]) { p.say("    the Filters button is not on the screen here"); await p.shot(`${check}-no-button`); }
+      await tap(button);
+      const pics = [await p.shot(`${check}-open`)];
+      const b = await look(p, { css: "[role=dialog] button", at: -1 });
+      await bars(`open, "${b.what}" at ${Math.round(b.top)}-${Math.round(b.bottom)}, ${Math.round(b.view[1] - b.bottom)}px above the end of what is seen`);
+      const notes = [hidden(b), ...await p.ask(BOTTOMS)].filter(Boolean);
+      for (let i = 0; i < 4; i++) await p.swipe(b.x, b.top - 60, Math.max(b.view[0] + 90, b.top - 360));
+      pics.push(await p.shot(`${check}-scrolled`));
+      const end = await p.ask(`(() => { const d = [...document.querySelectorAll("[role=dialog]")].at(-1); if (!d) return null; const s = [d, ...d.querySelectorAll("*")].find((e) => /auto|scroll/.test(getComputedStyle(e).overflowY) && e.scrollHeight > e.clientHeight + 1); return s ? Math.round(s.scrollHeight - s.clientHeight - s.scrollTop) : 0; })()`);
+      if (end === null) notes.push("the sheet closed while scrolling it");
+      else if (end > 2) notes.push(`the sheet stops ${end}px before its end`);
+      row(check, notes.length ? "covered" : "clear", notes, pics);
     });
     await typing("filters box", "/builders", [{ text: "Filters", exact: false, css: "button[aria-haspopup=dialog]" }, { text: "Location", in: "[role=dialog]" }], { css: "[role=dialog] input:not([type=checkbox]):not([type=radio]):not([type=range])", at: -1 }, { css: "[role=dialog] button", at: -1 });
     await typing("feedback", "/", [{ css: "[data-floating-widget]", text: "Feedback", exact: false }], "typing", { css: "[role=dialog] button", at: -1 });

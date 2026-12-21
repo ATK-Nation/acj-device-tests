@@ -150,11 +150,16 @@ simctl("ui", phone.udid, "appearance", "dark");
 for (const [domain, key] of [["-g", "com.apple.TipKit.HideAllTips"], ["com.apple.mobilesafari", "com.apple.TipKit.HideAllTips"], ["com.apple.keyboard.preferences", "DidShowContinuousPathIntroduction"], ["com.apple.keyboard.preferences", "KeyboardContinuousPathEnabled"], ["com.apple.Preferences", "DidShowContinuousPathIntroduction"]])
   simctl("spawn", phone.udid, "defaults", "write", domain, key, "-bool", key.endsWith("Enabled") ? "NO" : "YES");
 
-let fingerGone = null;
-const finger = spawn("xcodebuild", ["test-without-building", ...base], { cwd: DIR, env: { ...process.env, TEST_RUNNER_ORDERS: ORDERS } });
-finger.stdout.on("data", (d) => (fingerLog += d));
-finger.stderr.on("data", (d) => (fingerLog += d));
-finger.on("exit", (c) => (fingerGone = c ?? "stopped"));
+let fingerGone = null, finger;
+const startFinger = () => {
+  fingerGone = null;
+  for (const f of ["order.json", "answer.json"]) rmSync(`${ORDERS}/${f}`, { force: true });
+  const it = (finger = spawn("xcodebuild", ["test-without-building", ...base], { cwd: DIR, env: { ...process.env, TEST_RUNNER_ORDERS: ORDERS } }));
+  it.stdout.on("data", (d) => (fingerLog += d));
+  it.stderr.on("data", (d) => (fingerLog += d));
+  it.on("exit", (c) => { if (it === finger) fingerGone = c ?? "stopped"; });
+};
+startFinger();
 let orderNo = 0;
 const answered = async (n, ms) => {
   const end = Date.now() + ms;
@@ -169,6 +174,8 @@ const answered = async (n, ms) => {
   throw new Error(`the finger did not answer in ${ms / 1000} s: ${fingerLog.slice(-600)}`);
 };
 const order = async (o, ms = 90_000) => {
+  // A slow Mac can make Xcode give up on one question and end the test: start it again.
+  if (fingerGone !== null) { say(`  the finger had stopped (${fingerGone}), starting it again`); startFinger(); await answered(0, 300_000); }
   const n = ++orderNo;
   writeFileSync(`${ORDERS}/next.json`, JSON.stringify({ ...o, n }));
   renameSync(`${ORDERS}/next.json`, `${ORDERS}/order.json`);

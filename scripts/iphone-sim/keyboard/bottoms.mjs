@@ -18,12 +18,12 @@ export const BOTTOMS = `(() => {
     const r = e.getBoundingClientRect();
     if (r.bottom < H - 140 || r.top > H - 4 || r.left > innerWidth || r.right < 0) continue;
     const mine = held(e);
-    let cut = H; // where the part it scrolls in ends
-    for (let p = e.parentElement; p && p !== document.body; p = p.parentElement) if (getComputedStyle(p).overflowY !== "visible") cut = Math.min(cut, p.getBoundingClientRect().bottom);
+    let cut = H, more = false; // where the part it scrolls in ends, and is there more to scroll
+    for (let p = e.parentElement; p && p !== document.body; p = p.parentElement) { const y = getComputedStyle(p).overflowY; if (y !== "visible") cut = Math.min(cut, p.getBoundingClientRect().bottom); if (/auto|scroll/.test(y) && p.scrollHeight - p.clientHeight - p.scrollTop > 2) more = true; if (p === mine) break; }
     if (r.bottom > cut + 1) continue; // still scrolls up
     if (mine && H - r.bottom < ${AIR} - 0.5) out.push('"' + words(e) + '" ends ' + Math.round(H - r.bottom) + "px from the edge");
     // Under something that floats: fine if you can scroll it out, so only at the page's end, or if it floats itself.
-    if (!mine && !end) continue;
+    if (mine ? more : !end) continue;
     const top = document.elementFromPoint(Math.min(innerWidth - 1, Math.max(0, r.left + r.width / 2)), r.top + r.height / 2);
     if (!top || e.contains(top) || top.contains(e) || top.closest("nextjs-portal") || (e.labels && [...e.labels].some((l) => l.contains(top)))) continue;
     const over = held(top);
