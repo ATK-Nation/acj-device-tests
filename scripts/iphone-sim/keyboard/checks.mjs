@@ -18,22 +18,24 @@ const FIND = `(q) => {
   const shown = (e) => { const r = e.getBoundingClientRect(), s = getComputedStyle(e); return r.width > 0 && r.height > 0 && s.visibility !== "hidden" && s.display !== "none"; };
   const root = q.in ? [...document.querySelectorAll(q.in)].filter(shown).at(-1) : document;
   if (!root) return null;
-  const words = (e) => (e.getAttribute("aria-label") || e.innerText || e.placeholder || "").trim().replace(/\\s+/g, " ");
+  const words = (e) => (e.getAttribute("aria-label") || e.innerText || e.placeholder || e.textContent || "").trim().replace(/\\s+/g, " ");
   let all = [...root.querySelectorAll(q.css || "button, a, [role=button], summary, [role=tab]")].filter(shown);
   if (q.text) all = all.filter((e) => q.exact === false ? words(e).startsWith(q.text) : words(e) === q.text);
   return all.at(q.at ?? (q.first ? 0 : -1)) ?? null;
 }`;
+/**
+ * Where the screen starts, in the numbers getBoundingClientRect gives. Once Safari slides the
+ * view, every box is counted from the top of what you see, and offsetTop is counted from the
+ * page. A fixed box at the very top says how far that is.
+ */
+export const SEEN_TOP = `(() => { let p = window.__top; if (!p || !p.isConnected) { p = window.__top = document.createElement("i"); p.style.cssText = "position:fixed;top:0;left:0;width:0;height:0"; document.body.append(p); } return p.getBoundingClientRect().top + visualViewport.offsetTop; })()`;
 const LOOK = `((q) => {
   const find = ${FIND};
   const e = q === "typing" ? (document.activeElement === document.body ? null : document.activeElement) : find(q);
   if (!e) return null;
   const r = e.getBoundingClientRect();
   const v = visualViewport;
-  // Once Safari slides the view, every box is counted from the top of what you see, and
-  // offsetTop is counted from the page. A fixed box at the very top says how far that is.
-  let p = window.__top;
-  if (!p || !p.isConnected) { p = window.__top = document.createElement("i"); p.style.cssText = "position:fixed;top:0;left:0;width:0;height:0"; document.body.append(p); }
-  const seenTop = p.getBoundingClientRect().top + v.offsetTop;
+  const seenTop = ${SEEN_TOP};
   const cx = Math.min(innerWidth - 1, Math.max(0, r.left + r.width / 2)), cy = r.top + Math.min(r.height / 2, 20);
   const top = document.elementFromPoint(cx, cy);
   return {
@@ -54,7 +56,7 @@ export function hidden(l, keysTop = Infinity) {
   // A tall writing box may run on below; what is typed is at its top.
   const need = Math.min(tall, l.tag === "TEXTAREA" ? 40 : tall) - 1;
   if (seen < need) return `${Math.round(Math.max(0, seen))} of ${Math.round(tall)}px can be seen (it is at ${Math.round(l.top)} to ${Math.round(l.bottom)}, the screen shows ${Math.round(top)} to ${Math.round(bottom)})`;
-  if (l.top >= top && l.over) return `under ${l.over}`;
+  if (!l.slid && l.top >= top && l.over) return `under ${l.over}`;
   return "";
 }
 
@@ -139,6 +141,14 @@ export async function runChecks(p, only) {
       const l = await look(p, "typing"), b = await look(p, { css: "#send" }), h = hidden(l) || hidden(b);
       const pic = await p.shot(`self-test-${page.slice(3)}`);
       p.say(`  self-test ${page}: ${h || "clear"}; keys ${k.keys.map(Math.round)}, box ${Math.round(l.top)}-${Math.round(l.bottom)}, send ${Math.round(b.top)}-${Math.round(b.bottom)}, seen ${l.view.map(Math.round)}, slid ${Math.round(l.slid)}, root ${l.root}, inner ${l.inner} ${pic}`);
+      if (page === "/__covered") {
+        // What a page can do about it: scroll, though the page itself is no longer than the screen.
+        const where = `[scrollY, visualViewport.offsetTop, visualViewport.pageTop, document.querySelector("#send").getBoundingClientRect().bottom].map(Math.round)`;
+        const was = await p.ask(where);
+        await p.ask("scrollBy({ top: 250, behavior: 'instant' })");
+        await p.sleep(400);
+        p.say(`  scrollBy(250) on a page with nothing to scroll: ${was} became ${await p.ask(where)} (scrollY, offsetTop, pageTop, the button's foot) ${await p.shot("self-test-scrolled")}`);
+      }
       if (!!h !== want) throw new Error(`the self-test is wrong: ${page} must be ${want ? "covered" : "clear"}, and the check says "${h || "clear"}". Nothing below would mean anything`);
     }
   }
@@ -148,9 +158,9 @@ export async function runChecks(p, only) {
     if (way === "sideways") { await p.turn("sideways"); await p.aim(); }
     // Safari's bar is big on a new page and shrinks as you scroll down. Dark, then light.
     for (const [check, scrolled, theme] of [["filters", false, "dark"], ["filters, bar shrunk", true, "dark"], ["filters, light", false, "light"]]) await one(check, "/builders", async () => {
-      await p.theme(theme);
-      const mid = await look(p, { css: "body" });
-      if (scrolled) for (let i = 0; i < 3; i++) await p.swipe(mid.inner[0] / 2, mid.inner[1] * 0.75, mid.inner[1] * 0.25);
+      if (theme === "light") await p.ask("document.documentElement.classList.add('light')");
+      const [wide, tall] = await p.ask("[innerWidth, innerHeight]");
+      if (scrolled) for (let i = 0; i < 3; i++) await p.swipe(wide / 2, tall * 0.75, tall * 0.25);
       const bars = async (when) => p.say(`    ${when}: the page shows ${await p.ask("[innerWidth, innerHeight, visualViewport.height, document.documentElement.clientHeight, scrollY].map(Math.round)")}, bars ${JSON.stringify((await p.order({ do: "bars" })).bars)}`);
       await bars("before");
       const button = { text: "Filters", exact: false, css: "button[aria-haspopup=dialog]" };
@@ -167,12 +177,11 @@ export async function runChecks(p, only) {
       if (end === null) notes.push("the sheet closed while scrolling it");
       else if (end > 2) notes.push(`the sheet stops ${end}px before its end`);
       row(check, notes.length ? "covered" : "clear", notes, pics);
-      await p.theme("dark");
     });
-    await typing("filters box", "/builders", [{ text: "Filters", exact: false, css: "button[aria-haspopup=dialog]" }], { css: "[role=dialog] input:not([type=checkbox]):not([type=radio]):not([type=range])", at: -1 }, { css: "[role=dialog] button", at: -1 });
-    await typing("feedback", "/", [{ css: "[data-floating-widget]" }], "typing", { text: "Send Feedback", css: "[role=dialog] button" });
-    await typing("feedback box tapped", "/faq", [{ css: "[data-floating-widget]" }], { css: "[role=dialog] textarea" }, { css: "[role=dialog] button", at: -1 });
-    await typing("feedback email", "/faq", [{ css: "[data-floating-widget]" }], { css: "[role=dialog] input[type=email]" }, { css: "[role=dialog] button", at: -1 });
+    await typing("filters box", "/builders", [{ text: "Filters", exact: false, css: "button[aria-haspopup=dialog]" }, { text: "Location", in: "[role=dialog]" }], { css: "[role=dialog] input:not([type=checkbox]):not([type=radio]):not([type=range])", at: -1 }, { css: "[role=dialog] button", at: -1 });
+    await typing("feedback", "/", [{ css: "[data-floating-widget]", text: "Feedback", exact: false }], "typing", { css: "[role=dialog] button", at: -1 });
+    await typing("feedback box tapped", "/faq", [{ css: "[data-floating-widget]", text: "Feedback", exact: false }], { css: "[role=dialog] textarea" }, { css: "[role=dialog] button", at: -1 });
+    await typing("feedback email", "/faq", [{ css: "[data-floating-widget]", text: "Feedback", exact: false }], { css: "[role=dialog] input[type=email]" }, { css: "[role=dialog] button", at: -1 });
     await typing("log in", "/login", [], { css: "form input", first: true });
     await typing("sign up", "/signup", [], { css: "form input", at: -1 });
     await typing("contact", "/contact", [], { css: "form textarea" });

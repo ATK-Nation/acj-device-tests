@@ -78,7 +78,7 @@ let poll = null;
 const cache = new Map();
 const AGENT = `<script>(()=>{const me=Math.random().toString(36).slice(2);const go=async()=>{for(;;){try{const r=await fetch("/__ask?me="+me+"&at="+encodeURIComponent(location.pathname),{cache:"no-store"});const q=await r.json();if(q.n===undefined)continue;let v,e;try{v=await(0,eval)("("+q.js+")")}catch(x){e=String(x)}await fetch("/__answer",{method:"POST",body:JSON.stringify({n:q.n,v,e})})}catch(x){await new Promise(r=>setTimeout(r,300))}}};window.addEventListener("load",()=>setTimeout(go,50))})()</script>`;
 const HEAD = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">`;
-const { TEST_PAGES, look, runChecks } = await import("./keyboard/checks.mjs");
+const { TEST_PAGES, SEEN_TOP, runChecks } = await import("./keyboard/checks.mjs");
 const send = (res, code, body, type = "application/json") => {
   res.writeHead(code, { "content-type": type, "cache-control": "no-store" });
   res.end(body);
@@ -146,6 +146,7 @@ const base = ["-project", "KeyboardLab.xcodeproj", "-scheme", "Finger", "-destin
 const built = run("xcodebuild", ["build-for-testing", ...base], { ms: 900_000, cwd: DIR });
 if (!built.ok) stop(`building the finger: ${[...new Set(built.all.match(/^.*error:.*$/gm) ?? [built.all.slice(-1500)])].join("\n")}`);
 boot();
+simctl("ui", phone.udid, "appearance", "dark");
 for (const [domain, key] of [["-g", "com.apple.TipKit.HideAllTips"], ["com.apple.mobilesafari", "com.apple.TipKit.HideAllTips"], ["com.apple.keyboard.preferences", "DidShowContinuousPathIntroduction"], ["com.apple.keyboard.preferences", "KeyboardContinuousPathEnabled"], ["com.apple.Preferences", "DidShowContinuousPathIntroduction"]])
   simctl("spawn", phone.udid, "defaults", "write", domain, key, "-bool", key.endsWith("Enabled") ? "NO" : "YES");
 
@@ -232,7 +233,7 @@ const phoneTool = {
   },
   async tapAt(x, y, hold = 0.08) {
     // Boxes are counted from the top of what is seen (checks.mjs), so that is the glass too.
-    const v = (await look(phoneTool, { css: "body" })).view[0];
+    const v = await ask(SEEN_TOP);
     const gx = x + place[way][0], gy = y - v + place[way][1];
     await touch([gx, gy], hold);
   },
@@ -249,7 +250,6 @@ const phoneTool = {
     return file;
   },
   async keyboard() { return order({ do: "keyboard" }); },
-  async theme(t) { simctl("ui", phone.udid, "appearance", t); await sleep(600); },
 };
 
 let result;
