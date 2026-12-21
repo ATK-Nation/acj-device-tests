@@ -30,6 +30,11 @@ final class Finger: XCTestCase {
       case "path":
         let wrong = playFingers([(o["path"] as! [Double]).map { NSNumber(value: $0) }])
         say(n, wrong == nil ? [:] : ["error": wrong!])
+      case "touch":
+        // Xcode's own touch, for a phone where the path player's never lands.
+        let xy = o["at"] as! [Double]
+        safari.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: xy[0], dy: xy[1])).press(forDuration: o["hold"] as? Double ?? 0.05)
+        say(n, [:])
       case "turn":
         XCUIDevice.shared.orientation = o["way"] as? String == "sideways" ? .landscapeLeft : .portrait
         Thread.sleep(forTimeInterval: 1.5)

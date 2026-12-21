@@ -19,6 +19,10 @@ on:
         description: "GitHub Mac to use: macos-26 (iOS 26) or xcode-27 (iOS 27)"
         required: false
         default: "macos-26"
+      phones:
+        description: 'A list like ["small","iphone","promax"]'
+        required: false
+        default: '["small","iphone","promax"]'
       only:
         description: "Checks to run, comma separated (default: all)"
         required: false
@@ -38,7 +42,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        phone: [small, iphone, promax]
+        phone: ${{ fromJSON(inputs.phones) }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0

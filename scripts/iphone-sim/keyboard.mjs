@@ -197,6 +197,8 @@ const ask = (fn, ...a) => {
   });
 };
 let way = "upright";
+let player = true;
+const touch = (at, hold) => (player ? order({ do: "path", path: [...at, 0, ...at, hold] }) : order({ do: "touch", at, hold }));
 const place = {}; // where the page's own 0,0 sits on the glass, each way
 let shots = 0;
 const phoneTool = {
@@ -220,9 +222,15 @@ const phoneTool = {
   async aim() {
     await this.open("/__blank");
     const at = way === "upright" ? [150, 400] : [400, 180];
-    await order({ do: "path", path: [...at, 0, ...at, 0.08] });
-    await sleep(500);
-    const t = await ask("window.touched");
+    let t = null;
+    for (let i = 0; i < 6 && !t; i++) {
+      if (i === 2) player = !player; // the other way to touch
+      await touch(at, 0.08);
+      await sleep(700);
+      t = await ask("window.touched || null");
+      if (!t) say(`  tap ${i + 1} (${player ? "path player" : "Xcode's touch"}) did not reach the page: ${await this.shot(`aim-${i + 1}`)}`);
+    }
+    if (!t) say((await order({ do: "tree" })).tree.slice(0, 6000));
     if (!t) throw new Error("the finger's tap never reached the page");
     place[way] = [at[0] - t[0], at[1] - t[1]];
     say(`  ${way}: the page starts at ${place[way].map(Math.round)} on the glass`);
@@ -230,7 +238,7 @@ const phoneTool = {
   async tapAt(x, y, hold = 0.08) {
     const v = await ask("[visualViewport.offsetLeft, visualViewport.offsetTop, visualViewport.scale]");
     const gx = (x - v[0]) * v[2] + place[way][0], gy = (y - v[1]) * v[2] + place[way][1];
-    await order({ do: "path", path: [gx, gy, 0, gx, gy, hold] });
+    await touch([gx, gy], hold);
   },
   async swipe(x, from, to) {
     const p = [];
