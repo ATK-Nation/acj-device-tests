@@ -2,7 +2,7 @@
 // into a browser console, sent through a browser tool, or evaluated by
 // scripts/check-phone-width.mjs. Rules: docs/phone-width.md.
 //
-// Returns { width, pageWidth, sideways, wrapped, pillWraps, clipped, smallTaps, smallFields, stretched,
+// Returns { width, pageWidth, sideways, wrapped, pillWraps, pillSpills, clipped, smallTaps, smallFields, stretched,
 //           nameFlush, contrastFail, lowContrast, sizeMismatch, knobGap }.
 // Measure at a real phone width (about 390px). A page measured while skeletons
 // are still showing measures the skeleton, so wait for content first.
@@ -10,7 +10,7 @@
   // The phone width asked for. A phone browser widens its own viewport to fit
   // a page that is too wide, so innerWidth alone would hide exactly that bug.
   const W = window.__PHONE_WIDTH || window.innerWidth;
-  const out = { url: location.pathname, width: W, pageWidth: Math.max(document.documentElement.scrollWidth, window.innerWidth), sideways: [], wrapped: [], pillWraps: [], clipped: [], smallTaps: [], smallFields: [], stretched: [], nameFlush: [], contrastFail: [], lowContrast: [], sizeMismatch: [], knobGap: [] };
+  const out = { url: location.pathname, width: W, pageWidth: Math.max(document.documentElement.scrollWidth, window.innerWidth), sideways: [], wrapped: [], pillWraps: [], pillSpills: [], clipped: [], smallTaps: [], smallFields: [], stretched: [], nameFlush: [], contrastFail: [], lowContrast: [], sizeMismatch: [], knobGap: [] };
   const shown = (el) => {
     const s = getComputedStyle(el);
     if (s.display === "none" || s.visibility === "hidden" || +s.opacity === 0) return false;
@@ -94,6 +94,22 @@
     if (radius < r.height / 2 - 1) continue;
     const lines = textLines(el);
     if (lines > 1) out.pillWraps.push(`${label(el)} on ${lines} lines`);
+    // On one line but wider than its pill: the words run out over both ends
+    // ("Feature for 30 days · $30" on Pricing, 2026-12-21, seen only by a subscriber).
+    if (/(hidden|clip)/.test(getComputedStyle(el).overflowX)) continue;
+    const words = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    for (let t = words.nextNode(); t; t = words.nextNode()) {
+      const host = t.parentElement;
+      if (!t.textContent.trim() || host.closest(".sr-only") || !shown(host) || host.clientWidth === 1) continue;
+      // Cut on purpose, or placed over the edge on purpose (a count on the bell).
+      let aside = false;
+      for (let q = host; q && q !== el && !aside; q = q.parentElement) aside = /(hidden|clip)/.test(getComputedStyle(q).overflowX) || getComputedStyle(q).position === "absolute";
+      if (aside) continue;
+      const range = document.createRange();
+      range.selectNodeContents(t);
+      const w = range.getBoundingClientRect();
+      if (w.width && (w.left < r.left - 1 || w.right > r.right + 1)) { out.pillSpills.push(`${label(el)} by ${Math.round(Math.max(r.left - w.left, w.right - r.right))}px`); break; }
+    }
   }
 
   // 3. Text cut off with no "…", and placeholders cut mid-letter (rule 1).
@@ -358,6 +374,6 @@
     else if (at >= 0 && Math.max(Math.abs(kl - opts[at].left), Math.abs(kr - opts[at].right)) > 0.6) out.knobGap.push(`${label(t)}: knob ${(kr - kl).toFixed(1)} wide on an option ${opts[at].width.toFixed(1)} wide`);
   }
 
-  for (const k of ["sideways", "wrapped", "pillWraps", "clipped", "smallTaps", "smallFields", "stretched", "nameFlush", "contrastFail", "lowContrast", "sizeMismatch", "knobGap"]) out[k] = [...new Set(out[k])].slice(0, 25);
+  for (const k of ["sideways", "wrapped", "pillWraps", "pillSpills", "clipped", "smallTaps", "smallFields", "stretched", "nameFlush", "contrastFail", "lowContrast", "sizeMismatch", "knobGap"]) out[k] = [...new Set(out[k])].slice(0, 25);
   return out;
 })()
