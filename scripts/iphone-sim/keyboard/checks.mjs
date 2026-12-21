@@ -1,5 +1,9 @@
 // What keyboard.mjs checks, page by page. `p` is the iPhone (phoneTool in keyboard.mjs).
 // Signed-out public pages only.
+import { BOTTOMS } from "./bottoms.mjs";
+
+/** One of each kind of public page. */
+const PAGES = ["/", "/builders", "/jobs", "/jobs/in/remote", "/discover", "/discover-hire", "/explore", "/leaderboard", "/pricing", "/faq", "/about", "/badges", "/how-it-works", "/contact", "/login", "/signup", "/forgot-password", "/terms", "/copyright", "/hire/claude-code"];
 
 const BOXES = (box, send, around = "") => `<body style="margin:0;font:16px system-ui"><button id="go" style="position:fixed;top:120px;left:20px;width:200px;height:60px" onclick="document.querySelector('input').focus()">Open</button><div id="box" style="${around}"><input aria-label="a box" style="font-size:16px;${box}"><button id="send" style="${send}">Send</button></div>`;
 /** Pages served from the Mac itself: a blank one to aim with, and the self-test. */
@@ -116,7 +120,10 @@ export async function runChecks(p, only) {
     if (button) {
       const b = await look(p, button);
       const hb = hidden(b);
-      if (hb) notes.push(`${button.text ?? button.css}: ${hb}`);
+      // Sideways only 62px is left on an iPhone 17: the box has to be seen, the button cannot be too.
+      const fits = l && b && Math.max(l.bottom, b.bottom) - Math.min(l.top, b.top) <= l.view[1] - l.view[0];
+      if (hb && fits) notes.push(`${b.what}: ${hb}`);
+      else if (hb) info.push(`"${b?.what}" and the box do not both fit in ${Math.round(l.view[1] - l.view[0])}px, so only the box counts (${hb})`);
     }
     // Then away with the keyboard: nothing may stay out of place.
     await p.ask("document.activeElement.blur()");
@@ -170,7 +177,7 @@ export async function runChecks(p, only) {
       const pics = [await p.shot(`${check}-open`)];
       const b = await look(p, { css: "[role=dialog] button", at: -1 });
       await bars(`open, "${b.what}" at ${Math.round(b.top)}-${Math.round(b.bottom)}, ${Math.round(b.view[1] - b.bottom)}px above the end of what is seen`);
-      const notes = [hidden(b)].filter(Boolean);
+      const notes = [hidden(b), ...await p.ask(BOTTOMS)].filter(Boolean);
       for (let i = 0; i < 4; i++) await p.swipe(b.x, b.top - 60, Math.max(b.view[0] + 90, b.top - 360));
       pics.push(await p.shot(`${check}-scrolled`));
       const end = await p.ask(`(() => { const d = [...document.querySelectorAll("[role=dialog]")].at(-1); if (!d) return null; const s = [d, ...d.querySelectorAll("*")].find((e) => /auto|scroll/.test(getComputedStyle(e).overflowY) && e.scrollHeight > e.clientHeight + 1); return s ? Math.round(s.scrollHeight - s.clientHeight - s.scrollTop) : 0; })()`);
@@ -178,12 +185,32 @@ export async function runChecks(p, only) {
       else if (end > 2) notes.push(`the sheet stops ${end}px before its end`);
       row(check, notes.length ? "covered" : "clear", notes, pics);
     });
+    // Everything at the bottom edge: with Safari's bar big, then small, then at the page's end.
+    await one("bottom", "", async () => {
+      const notes = [], pics = [];
+      for (const path of PAGES) {
+        await p.open(path);
+        const [wide, tall] = await p.ask("[innerWidth, innerHeight]"), found = [];
+        const see = async (when) => { for (const f of await p.ask(BOTTOMS)) found.push(`${when}: ${f}`); };
+        await see("bar big");
+        for (let i = 0; i < 2; i++) await p.swipe(wide / 2, tall * 0.75, tall * 0.25);
+        await see(`bar ${(await p.ask("innerHeight")) > tall ? "small" : "still big"}`);
+        await p.ask("scrollTo({ top: 1e6, behavior: 'instant' })");
+        await p.sleep(500);
+        await see("page end");
+        p.say(`    ${path}: ${found.join("; ") || "clear"}`);
+        if (found.length || PAGES.indexOf(path) % 5 === 1) pics.push(await p.shot(`bottom${path}`));
+        notes.push(...found.map((f) => `${path} ${f}`));
+      }
+      row("bottom", notes.length ? "covered" : "clear", notes, pics);
+    });
     await typing("filters box", "/builders", [{ text: "Filters", exact: false, css: "button[aria-haspopup=dialog]" }, { text: "Location", in: "[role=dialog]" }], { css: "[role=dialog] input:not([type=checkbox]):not([type=radio]):not([type=range])", at: -1 }, { css: "[role=dialog] button", at: -1 });
     await typing("feedback", "/", [{ css: "[data-floating-widget]", text: "Feedback", exact: false }], "typing", { css: "[role=dialog] button", at: -1 });
     await typing("feedback box tapped", "/faq", [{ css: "[data-floating-widget]", text: "Feedback", exact: false }], { css: "[role=dialog] textarea" }, { css: "[role=dialog] button", at: -1 });
     await typing("feedback email", "/faq", [{ css: "[data-floating-widget]", text: "Feedback", exact: false }], { css: "[role=dialog] input[type=email]" }, { css: "[role=dialog] button", at: -1 });
     await typing("log in", "/login", [], { css: "form input", first: true });
-    await typing("sign up", "/signup", [], { css: "form input", at: -1 });
+    // The email box: a new password brings Safari's "Use Strong Password?" sheet, not the keys.
+    await typing("sign up", "/signup", [], { css: "form input", first: true });
     await typing("contact", "/contact", [], { css: "form textarea" });
   }
   return out;

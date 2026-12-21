@@ -204,7 +204,12 @@ const phoneTool = {
     // The first page comes from outside; after that the page itself goes on, as a link does.
     if (before === null) await order({ do: "open", url: HERE + path });
     else await ask(`(document.activeElement?.blur(), setTimeout(() => location.assign(${JSON.stringify(path)}), 250), 1)`);
-    for (let i = 0; page === before; i++) { if (i > 300) throw new Error(`${path} did not open`); await sleep(100); }
+    for (let i = 0; page === before; i++) {
+      // Now and then the page does not move on by itself: then from outside, as at the start.
+      if (i === 80) { say(`  ${path} did not open from the page (${await this.shot("stuck")}), trying from outside`); await order({ do: "open", url: HERE + path }); }
+      if (i > 400) throw new Error(`${path} did not open`);
+      await sleep(100);
+    }
     for (let i = 0; i < 30; i++) { if (i > 1 && !(await ask("!!document.querySelector('.animate-pulse')"))) break; await sleep(300); }
     await sleep(700);
     return pageUrl;
@@ -238,6 +243,10 @@ const phoneTool = {
     await touch([gx, gy], hold);
   },
   async swipe(x, from, to) {
+    if (!player) { // where the path player's touch never lands (sideways, iOS 26.5), Xcode's own drag does
+      await order({ do: "drag", from: [x + place[way][0], from + place[way][1]], to: [x + place[way][0], to + place[way][1]] });
+      return sleep(900);
+    }
     const p = [];
     for (let i = 0; i <= 12; i++) p.push(x + place[way][0], from + ((to - from) * i) / 12 + place[way][1], i * 0.02);
     await order({ do: "path", path: p });

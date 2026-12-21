@@ -36,6 +36,11 @@ final class Finger: XCTestCase {
         let xy = o["at"] as! [Double]
         safari.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: xy[0], dy: xy[1])).press(forDuration: o["hold"] as? Double ?? 0.05)
         say(n, [:])
+      case "drag":
+        let a = o["from"] as! [Double], b = o["to"] as! [Double]
+        let at = { (p: [Double]) in safari.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: p[0], dy: p[1])) }
+        at(a).press(forDuration: 0.05, thenDragTo: at(b))
+        say(n, [:])
       case "turn":
         XCUIDevice.shared.orientation = o["way"] as? String == "sideways" ? .landscapeLeft : .portrait
         Thread.sleep(forTimeInterval: 1.5)
