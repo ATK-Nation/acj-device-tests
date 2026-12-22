@@ -104,15 +104,12 @@ export async function runChecks(p, only) {
   };
   const one = async (check, path, fn) => {
     if (only.length && !only.some((o) => check.startsWith(o))) return;
-    // Once more when it gave no answer: a free Mac taps before the page is ready, or Safari stands still for 25 s (2026-12-22). "Covered" is an answer.
-    for (let go = 1; go <= 2; go++) try {
+    try {
       const at = path ? await p.open(path) : "";
       if (path && at !== path.split("?")[0]) p.say(`  ${path} opened ${at}`);
-      return await fn();
+      await fn();
     } catch (e) {
-      const pic = await p.shot(`${check}-failed`).catch(() => "");
-      if (go === 1) p.say(`    ${check}: no answer (${e.message.slice(0, 120)}) ${pic}, trying again`);
-      else row(check, "could not check", [e.message.slice(0, 300)], [pic]);
+      row(check, "could not check", [e.message.slice(0, 300)], [await p.shot(`${check}-failed`).catch(() => "")]);
     }
   };
   /** Open a box with the finger, then: can the box and its button be seen? */
