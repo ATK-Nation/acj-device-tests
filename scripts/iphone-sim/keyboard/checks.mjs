@@ -64,7 +64,10 @@ export function hidden(l, keysTop = Infinity) {
   const seen = Math.min(l.bottom, bottom) - Math.max(l.top, top);
   const tall = l.bottom - l.top;
   // A tall writing box may run on below; what is typed is at its top.
-  const need = Math.min(tall, l.tag === "TEXTAREA" ? 40 : tall) - 1;
+  // No room at all (iPhone 17e sideways with the tabs row, -8px): the best place is right at the top, behind Safari's glass
+  // arrows bar. Less room than a box: it must fill all there is.
+  if (/^(TEXTAREA|INPUT)$/.test(l.tag) && bottom - top < 24) return l.top >= top - 1 && l.top <= top + 8 ? "" : `no room above the keys, and it is not at the top (it is at ${Math.round(l.top)}, the screen starts at ${Math.round(top)})`;
+  const need = Math.min(tall, l.tag === "TEXTAREA" ? 40 : tall, /^(TEXTAREA|INPUT)$/.test(l.tag) ? Math.max(20, bottom - top) : 1e6) - 1;
   if (seen < need) return `${Math.round(Math.max(0, seen))} of ${Math.round(tall)}px can be seen (it is at ${Math.round(l.top)} to ${Math.round(l.bottom)}, the screen shows ${Math.round(top)} to ${Math.round(bottom)})`;
   if (!l.slid && l.top >= top && l.over) return `under ${l.over}`;
   return "";

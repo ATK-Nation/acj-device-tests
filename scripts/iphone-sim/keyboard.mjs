@@ -141,7 +141,8 @@ for (const f of ["Fingers.h", "Fingers.m"]) copyFileSync(`scripts/mac-measure/io
 const booting = spawn("xcrun", ["simctl", "boot", phone.udid], { stdio: "ignore" });
 await new Promise((r) => booting.on("exit", r));
 phone.state = "Booted";
-if (!run("xcodegen", ["--version"]).ok) run("brew", ["install", "xcodegen"], { must: "installing xcodegen", ms: 600_000 });
+// Homebrew fails now and then on a fresh Mac (2026-12-22): once more before giving up.
+if (!run("xcodegen", ["--version"]).ok && !run("brew", ["install", "xcodegen"], { ms: 600_000 }).ok) run("brew", ["install", "xcodegen"], { must: "installing xcodegen", ms: 600_000 });
 run("xcodegen", ["generate"], { must: "making the Xcode project", cwd: DIR });
 const base = ["-project", "KeyboardLab.xcodeproj", "-scheme", "Finger", "-destination", `id=${phone.udid}`, "-derivedDataPath", "/tmp/keyboard-lab"];
 const built = run("xcodebuild", ["build-for-testing", ...base], { ms: 900_000, cwd: DIR });
@@ -322,7 +323,8 @@ const phoneTool = {
   async shot(label) {
     const file = `${phoneKey}-${String(++shots).padStart(2, "0")}-${label.replace(/[^a-z0-9]+/gi, "-").toLowerCase()}${way === "sideways" ? "-sideways" : ""}.png`;
     simctl("io", phone.udid, "screenshot", `${OUT}/${file}`);
-    if (way === "sideways") run("sips", ["-r", "270", `${OUT}/${file}`]);
+    // iOS 26 hands a sideways screen over standing up, iOS 27 lying down already.
+    if (way === "sideways" && (([w, h]) => h > w)([...run("sips", ["-g", "pixelWidth", "-g", "pixelHeight", `${OUT}/${file}`]).text.matchAll(/pixel\w+: (\d+)/g)].map((m) => +m[1]))) run("sips", ["-r", "270", `${OUT}/${file}`]);
     return file;
   },
   async keyboard() { return order({ do: "keyboard" }); },
