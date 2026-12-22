@@ -233,6 +233,25 @@ export async function runChecks(p, only) {
       row(check, notes.length ? "covered" : "clear", notes, pics);
     });
     await typing("filters box", "/builders", [{ text: "Filters", exact: false, css: "button[aria-haspopup=dialog]" }, { text: "Location", in: "[role=dialog]" }], { css: "[role=dialog] input:not([type=checkbox]):not([type=radio]):not([type=range])", at: -1 }, { css: "[role=dialog] button", at: -1 });
+    // A list under a box: when the keys hide it, pressing Done must leave it open (2026-12-22, use-list-past-keys.ts).
+    await one("hours list", "/builders", async () => {
+      const box = { css: "[role=dialog] [aria-label='My hours start']" }, list = { css: "[role=dialog] [role=listbox]" }, rows = { css: "[role=dialog] [role=option]", first: true };
+      await tap({ text: "Filters", exact: false, css: "button[aria-haspopup=dialog]" });
+      await tap({ text: "Time Zone", exact: false, in: "[role=dialog]" });
+      let k = null;
+      for (let go = 1; go <= 2 && !k; go++) { if (go > 1) { await p.ask("document.activeElement?.blur()"); await p.sleep(1500); } await tap(box); k = await keys(); }
+      if (!k) { row("hours list", "could not check", ["the keyboard did not open"], [await p.shot("hours-list-no-keyboard")]); return; }
+      await p.sleep(700);
+      const pics = [await p.shot("hours-list-keys")], up = hidden(await look(p, rows));
+      let how = "";
+      for (const name of ["Done", "Done Editing", "selected", "checkmark"]) if (!how && (await p.order({ do: "press", name })).pressed) how = name;
+      if (!how) { p.say(`    no Done found: ${[...new Set((await p.order({ do: "tree" })).tree.match(/Button, .*/g) ?? [])].slice(0, 40).join(" | ").slice(0, 3000)}`); await p.ask("document.activeElement.blur()"); }
+      await p.sleep(1500);
+      pics.push(await p.shot("hours-list-done"));
+      const l = await look(p, list), after = hidden(await look(p, rows));
+      p.say(`    keys up: the first row is ${up || "seen"}; after ${how ? `pressing "${how}"` : "leaving the box from the page, no Done button found"}: ${l ? `open at ${Math.round(l.top)}-${Math.round(l.bottom)}, the screen shows ${l.view.map(Math.round)}` : "closed"}`);
+      row("hours list", up && after ? "covered" : "clear", up && after ? [`the keys hide the list, and after Done it is ${l ? after : "closed"}`] : [], pics);
+    });
     await typing("feedback", "/", [{ css: "[data-floating-widget]", text: "Feedback", exact: false }], "typing", { css: "[role=dialog] button", at: -1 });
     await typing("feedback box tapped", "/faq", [{ css: "[data-floating-widget]", text: "Feedback", exact: false }], { css: "[role=dialog] textarea" }, { css: "[role=dialog] button", at: -1 });
     await typing("feedback email", "/faq", [{ css: "[data-floating-widget]", text: "Feedback", exact: false }], { css: "[role=dialog] input[type=email]" }, { css: "[role=dialog] button", at: -1 });
