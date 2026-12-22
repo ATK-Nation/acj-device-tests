@@ -214,11 +214,20 @@ let fails = 0;
 let unchecked = 0;
 let selfTested = false;
 
-// Open one page and run every check on it.
+// Open one page and run every check on it. A fault counts only if it is still there 4 s later:
+// a slow Mac can be looked at before the page has settled (the keyboard test, 2026-12-22).
 const checkPage = async (sid, sim, url, shot) => {
+  const first = await lookAt(sid, sim, url, shot);
+  if (!first.failed.length) return first;
+  await sleep(4000);
+  const again = await lookAt(sid, sim, null, shot);
+  if (!again.failed.length) console.log(`      settled only after 4 s more: ${first.failed[0]}`);
+  return again;
+};
+const lookAt = async (sid, sim, url, shot) => {
   const failed = [];
   const warned = [];
-  await wd("POST", `/session/${sid}/url`, { url });
+  if (url) await wd("POST", `/session/${sid}/url`, { url });
   // Let client components settle and skeletons clear, as check:phone does.
   for (let i = 0; i < 40; i++) {
     await sleep(500);
