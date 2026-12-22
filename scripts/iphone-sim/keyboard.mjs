@@ -48,8 +48,7 @@ const run = (cmd, a, { must, ms = 300_000, cwd } = {}) => {
 };
 
 // ── the iPhone
-// Small = the "e" model, never the SE: macos-15 has both, and an SE is another screen (2026-12-22).
-const KINDS = { small: /^iPhone \d+e\b/, iphone: /^iPhone \d+$/, promax: /^iPhone \d+ Pro Max$/ };
+const KINDS = { small: /^iPhone (SE|\d+e)\b/, iphone: /^iPhone \d+$/, promax: /^iPhone \d+ Pro Max$/ };
 if (!KINDS[phoneKey]) stop(`unknown phone ${phoneKey}. Use: ${Object.keys(KINDS).join(", ")}`);
 const list = JSON.parse(run("xcrun", ["simctl", "list", "devices", "available", "-j"], { must: "the simulator list" }).text).devices;
 const found = Object.entries(list)
