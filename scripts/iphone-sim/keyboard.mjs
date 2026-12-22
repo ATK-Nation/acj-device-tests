@@ -183,7 +183,16 @@ const order = async (o, ms = 90_000) => {
   if (a.error) throw new Error(a.error);
   return a;
 };
-try { await answered(0, 300_000); } catch (e) { stop(e.message); }
+// On a slow Mac Safari can take over 40 s to open, and Xcode ends the test (2026-12-22): try 3 times.
+for (let go = 1; ; go++) {
+  try { await answered(0, 300_000); break; } catch (e) {
+    if (go === 3) stop(e.message);
+    say(`  Safari did not open (try ${go}), starting it again: ${e.message.match(/Failed to [^\n]*/)?.[0] ?? e.message.slice(0, 120)}`);
+    finger.kill();
+    await sleep(15_000);
+    startFinger();
+  }
+}
 
 // ── what a check can do
 let askNo = 0;

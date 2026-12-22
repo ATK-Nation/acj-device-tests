@@ -111,7 +111,8 @@ export async function runChecks(p, only) {
     for (const s of steps) await tap(s);
     const bodyBefore = await p.ask("[scrollY, visualViewport.offsetTop, visualViewport.height, document.documentElement.clientHeight]");
     if (box !== "typing") await tap(box);
-    const k = await keys();
+    let k = await keys();
+    if (!k && box !== "typing") { p.say(`    ${check}: no keyboard yet, tapping again`); await p.ask("document.activeElement?.blur()"); await p.sleep(1500); await tap(box); k = await keys(); }
     if (!k) { row(check, "could not check", ["the keyboard did not open"], [await p.shot(`${check}-no-keyboard`)]); return; }
     await p.sleep(700);
     pics.push(await p.shot(`${check}-keyboard`));
@@ -143,9 +144,14 @@ export async function runChecks(p, only) {
   await p.aim();
   if (!only.length || only.includes("self-test")) {
     for (const [page, want] of [["/__covered", true], ["/__clear", false], ["/__lifted", false]]) {
-      await p.open(page);
-      await tap({ css: "#go" });
-      const k = await keys();
+      // A slow Mac can miss one tap (2026-12-22): only a page that fails 3 times stops the run.
+      let k = null;
+      for (let go = 1; go <= 3 && !k; go++) {
+        if (go > 1) { p.say(`  self-test ${page}: no keyboard (${await p.shot(`self-test-no-keyboard-${go - 1}`)}), trying again`); await p.sleep(5000); }
+        await p.open(page);
+        await tap({ css: "#go" });
+        k = await keys();
+      }
       if (!k) throw new Error("the on-screen keyboard never opened, so no picture here would mean anything");
       await p.sleep(600);
       const l = await look(p, "typing"), b = await look(p, { css: "#send" }), h = hidden(l) || hidden(b);
