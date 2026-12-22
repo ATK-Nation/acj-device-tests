@@ -48,7 +48,8 @@ const run = (cmd, a, { must, ms = 300_000, cwd } = {}) => {
 };
 
 // ── the iPhone
-const KINDS = { small: /^iPhone (SE|\d+e)\b/, iphone: /^iPhone \d+$/, promax: /^iPhone \d+ Pro Max$/ };
+// Small = the "e" model, never the SE: macos-15 has both, and an SE is another screen (2026-12-22).
+const KINDS = { small: /^iPhone \d+e\b/, iphone: /^iPhone \d+$/, promax: /^iPhone \d+ Pro Max$/ };
 if (!KINDS[phoneKey]) stop(`unknown phone ${phoneKey}. Use: ${Object.keys(KINDS).join(", ")}`);
 const list = JSON.parse(run("xcrun", ["simctl", "list", "devices", "available", "-j"], { must: "the simulator list" }).text).devices;
 const found = Object.entries(list)
@@ -173,9 +174,16 @@ const answered = async (n, ms) => {
   }
   throw new Error(`the finger did not answer in ${ms / 1000} s: ${fingerLog.slice(-600)}`);
 };
+/** A new finger, and a new Safari when it got stuck; the phone stays the way it was held. */
+const again = async (newSafari) => {
+  if (newSafari) { finger.kill(); simctl("terminate", phone.udid, "com.apple.mobilesafari"); page = null; await sleep(5000); }
+  startFinger();
+  await answered(0, 300_000);
+  if (way === "sideways") await order({ do: "turn", way });
+};
 const order = async (o, ms = 90_000) => {
   // A slow Mac can make Xcode give up on one question and end the test: start it again.
-  if (fingerGone !== null) { say(`  the finger had stopped (${fingerGone}), starting it again`); startFinger(); await answered(0, 300_000); }
+  if (fingerGone !== null) { say(`  the finger had stopped (${fingerGone}), starting it again`); await again(false); }
   const n = ++orderNo;
   writeFileSync(`${ORDERS}/next.json`, JSON.stringify({ ...o, n }));
   renameSync(`${ORDERS}/next.json`, `${ORDERS}/order.json`);
@@ -218,6 +226,10 @@ let shots = 0;
 const phoneTool = {
   name, ask, order, sleep, say,
   get way() { return way; },
+  /** GitHub ends the job at 40 minutes, summary and all (workflows/iphone-keyboard.yml): stop asking before that. */
+  late: () => process.uptime() > 32 * 60,
+  /** Xcode waits for Safari to be "idle" before every order. Once it never is, each step after it waits 90 s too (2026-12-22). */
+  async fresh() { say("  Safari is stuck, starting it again"); await again(true); },
   async open(path) {
     const before = page;
     jobs.length = 0;
@@ -226,7 +238,8 @@ const phoneTool = {
     else await ask(`(document.activeElement?.blur(), setTimeout(() => location.assign(${JSON.stringify(path)}), 250), 1)`);
     for (let i = 0; page === before; i++) {
       // Now and then the page does not move on by itself: then from outside, as at the start.
-      if (i === 80) { say(`  ${path} did not open from the page (${await this.shot("stuck")}), trying from outside`); await order({ do: "open", url: HERE + path }); }
+      if (i === 80) { say(`  ${path} did not open from the page (${await this.shot("stuck")}), trying from outside`);
+        await order({ do: "open", url: HERE + path }).catch(async () => { await this.fresh(); await order({ do: "open", url: HERE + path }); }); }
       if (i > 400) throw new Error(`${path} did not open`);
       await sleep(100);
     }

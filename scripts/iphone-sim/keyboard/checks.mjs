@@ -77,6 +77,12 @@ export async function runChecks(p, only) {
   const tap = async (q) => {
     let l = await look(p, q);
     if (!l) throw new Error(`cannot find ${JSON.stringify(q)}`);
+    // Behind open keys (a box that types as soon as it opens, sideways): close them first, as a person would, or the tap lands on the keys (2026-12-22).
+    if (l.bottom > l.view[1] && (await p.keyboard()).shown) {
+      await p.ask("document.activeElement?.blur()");
+      await p.sleep(1500);
+      l = await look(p, q);
+    }
     if (l.top < l.view[0] + 60 || l.bottom > l.view[1] - 60) {
       await p.ask(`((q) => { const e = (${FIND})(q); if (getComputedStyle(e).position !== "fixed") e.scrollIntoView({ block: "center", behavior: "instant" }); })(${JSON.stringify(q)})`);
       await p.sleep(400);
@@ -105,13 +111,17 @@ export async function runChecks(p, only) {
   const one = async (check, path, fn) => {
     if (only.length && !only.some((o) => check.startsWith(o))) return;
     // Once more when it gave no answer: a free Mac taps before the page is ready, or Safari stands still for 25 s (2026-12-22). "Covered" is an answer.
+    if (p.late?.()) return row(check, "could not check", ["no time left on this Mac"]);
     for (let go = 1; go <= 2; go++) try {
       const at = path ? await p.open(path) : "";
       if (path && at !== path.split("?")[0]) p.say(`  ${path} opened ${at}`);
       return await fn();
     } catch (e) {
       const pic = await p.shot(`${check}-failed`).catch(() => "");
-      if (go === 1) p.say(`    ${check}: no answer (${e.message.slice(0, 120)}) ${pic}, trying again`);
+      if (go === 1) {
+        p.say(`    ${check}: no answer (${e.message.slice(0, 120)}) ${pic}, trying again`);
+        if (/the finger (did not answer|stopped)/.test(e.message)) await p.fresh?.().catch((x) => p.say(`    ${x.message.slice(0, 120)}`));
+      }
       else row(check, "could not check", [e.message.slice(0, 300)], [pic]);
     }
   };
@@ -267,10 +277,11 @@ export async function runChecks(p, only) {
     await typing("feedback", "/", [{ css: "[data-floating-widget]", text: "Feedback", exact: false }], "typing", { css: "[role=dialog] button", at: -1 });
     await typing("feedback box tapped", "/faq", [{ css: "[data-floating-widget]", text: "Feedback", exact: false }], { css: "[role=dialog] textarea" }, { css: "[role=dialog] button", at: -1 });
     await typing("feedback email", "/faq", [{ css: "[data-floating-widget]", text: "Feedback", exact: false }], { css: "[role=dialog] input[type=email]" }, { css: "[role=dialog] button", at: -1 });
-    await typing("log in", "/login", [], { css: "form input", first: true });
+    // `main`: the top bar has a search box of its own on a Pro Max held sideways.
+    await typing("log in", "/login", [], { css: "main form input", first: true });
     // The email box: a new password brings Safari's "Use Strong Password?" sheet, not the keys.
-    await typing("sign up", "/signup", [], { css: "form input", first: true });
-    await typing("contact", "/contact", [], { css: "form textarea" });
+    await typing("sign up", "/signup", [], { css: "main form input", first: true });
+    await typing("contact", "/contact", [], { css: "main form textarea" });
   }
   return out;
 }

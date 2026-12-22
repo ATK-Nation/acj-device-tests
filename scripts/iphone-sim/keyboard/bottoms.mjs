@@ -21,14 +21,15 @@ export const BOTTOMS = `(() => {
     let cut = H, more = false; // where the part it scrolls in ends, and is there more to scroll
     for (let p = e.parentElement; p && p !== document.body; p = p.parentElement) { const y = getComputedStyle(p).overflowY; if (y !== "visible") cut = Math.min(cut, p.getBoundingClientRect().bottom); if (/auto|scroll/.test(y) && p.scrollHeight - p.clientHeight - p.scrollTop > 2) more = true; if (p === mine) break; }
     if (r.bottom > cut + 1) continue; // still scrolls up
-    if (mine && H - r.bottom < ${AIR} - 0.5) out.push('"' + words(e) + '" ends ' + Math.round(H - r.bottom) + "px from the edge");
+    // Not with the keys up on a phone held sideways: 46px is left there, and the box alone is 40 (its own check: "the box is hidden").
+    if (mine && H > 200 && H - r.bottom < ${AIR} - 0.5) out.push('"' + words(e) + '" ends ' + Math.round(H - r.bottom) + "px from the edge");
     // Under something that floats: fine if you can scroll it out, so only at the page's end, or if it floats itself.
     if (mine ? more : !end) continue;
     // In a pop-up both ends count too: Feedback sat on the end of the calendar card's Save, and the middle was clear.
     const inset = Math.min(8, r.width / 4), xs = mine ? [r.left + r.width / 2, r.left + inset, r.right - inset] : [r.left + r.width / 2];
     for (const x of xs) {
     const top = document.elementFromPoint(Math.min(innerWidth - 1, Math.max(0, x)), r.top + r.height / 2);
-    if (!top || e.contains(top) || top.contains(e) || top.closest("nextjs-portal, .pop, [role=menu], [role=listbox], [popover]") || // an open menu lies over the page on purpose
+    if (!top || e.contains(top) || top.contains(e) || top.closest("nextjs-portal, [data-toasts], .pop, [role=menu], [role=listbox], [popover]") || // an open menu lies over the page on purpose
       (e.labels && [...e.labels].some((l) => l.contains(top)))) continue;
     const over = held(top);
     if (over && over.getBoundingClientRect().height >= H - 2 && over.getBoundingClientRect().width >= innerWidth - 2) continue; // a full-screen page covers all of it on purpose
