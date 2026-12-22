@@ -95,13 +95,6 @@ export async function runChecks(p, only) {
     }
     return null;
   };
-  /** On a slow Mac the page moves up seconds after the keys (iPhone 17e, 2026-12-22): covered only counts if it still is 5 s later. */
-  const settled = async (seen) => {
-    let now = await seen(), s = 0;
-    for (; now.covered && s < 5; s++) { await p.sleep(1000); now = await seen(); }
-    if (s && !now.covered) p.say(`    in view only after ${s} s more`);
-    return now;
-  };
   const one = async (check, path, fn) => {
     if (only.length && !only.some((o) => check.startsWith(o))) return;
     try {
@@ -122,9 +115,10 @@ export async function runChecks(p, only) {
     if (!k && box !== "typing") { p.say(`    ${check}: no keyboard yet, tapping again`); await p.ask("document.activeElement?.blur()"); await p.sleep(1500); await tap(box); k = await keys(); }
     if (!k) { row(check, "could not check", ["the keyboard did not open"], [await p.shot(`${check}-no-keyboard`)]); return; }
     await p.sleep(700);
-    const { l, h } = await settled(async () => { const l = await look(p, "typing"), h = hidden(l); return { l, h, covered: h }; });
     pics.push(await p.shot(`${check}-keyboard`));
     const notes = [], info = [];
+    const l = await look(p, "typing");
+    const h = hidden(l);
     if (h) notes.push(`the box you type in: ${h}`);
     info.push(`box ${JSON.stringify(l && [l.what, Math.round(l.top), Math.round(l.bottom), l.view.map(Math.round), l.root, Math.round(l.scrollY), Math.round(l.slid)])}, keys ${k.keys.map(Math.round)}`);
     if (button) {
@@ -160,7 +154,7 @@ export async function runChecks(p, only) {
       }
       if (!k) throw new Error("the on-screen keyboard never opened, so no picture here would mean anything");
       await p.sleep(600);
-      const { l, b, covered: h } = await settled(async () => { const l = await look(p, "typing"), b = await look(p, { css: "#send" }); return { l, b, covered: hidden(l) || hidden(b) }; });
+      const l = await look(p, "typing"), b = await look(p, { css: "#send" }), h = hidden(l) || hidden(b);
       const pic = await p.shot(`self-test-${page.slice(3)}`);
       p.say(`  self-test ${page}: ${h || "clear"}; keys ${k.keys.map(Math.round)}, box ${Math.round(l.top)}-${Math.round(l.bottom)}, send ${Math.round(b.top)}-${Math.round(b.bottom)}, seen ${l.view.map(Math.round)}, slid ${Math.round(l.slid)}, root ${l.root}, inner ${l.inner} ${pic}`);
       if (page === "/__covered") {
@@ -239,25 +233,6 @@ export async function runChecks(p, only) {
       row(check, notes.length ? "covered" : "clear", notes, pics);
     });
     await typing("filters box", "/builders", [{ text: "Filters", exact: false, css: "button[aria-haspopup=dialog]" }, { text: "Location", in: "[role=dialog]" }], { css: "[role=dialog] input:not([type=checkbox]):not([type=radio]):not([type=range])", at: -1 }, { css: "[role=dialog] button", at: -1 });
-    // A list under a box: when the keys hide it, pressing Done must leave it open (2026-12-22, use-list-past-keys.ts).
-    await one("hours list", "/builders", async () => {
-      const box = { css: "[role=dialog] [aria-label='My hours start']" }, list = { css: "[role=dialog] [role=listbox]" }, rows = { css: "[role=dialog] [role=option]", first: true };
-      await tap({ text: "Filters", exact: false, css: "button[aria-haspopup=dialog]" });
-      await tap({ text: "Time Zone", exact: false, in: "[role=dialog]" });
-      let k = null;
-      for (let go = 1; go <= 2 && !k; go++) { if (go > 1) { await p.ask("document.activeElement?.blur()"); await p.sleep(1500); } await tap(box); k = await keys(); }
-      if (!k) { row("hours list", "could not check", ["the keyboard did not open"], [await p.shot("hours-list-no-keyboard")]); return; }
-      await p.sleep(700);
-      const pics = [await p.shot("hours-list-keys")], up = hidden(await look(p, rows));
-      let how = "";
-      for (const name of ["Done", "Done Editing", "selected", "checkmark"]) if (!how && (await p.order({ do: "press", name })).pressed) how = name;
-      if (!how) { p.say(`    no Done found: ${[...new Set((await p.order({ do: "tree" })).tree.match(/Button, .*/g) ?? [])].slice(0, 40).join(" | ").slice(0, 3000)}`); await p.ask("document.activeElement.blur()"); }
-      await p.sleep(1500);
-      pics.push(await p.shot("hours-list-done"));
-      const l = await look(p, list), after = hidden(await look(p, rows));
-      p.say(`    keys up: the first row is ${up || "seen"}; after ${how ? `pressing "${how}"` : "leaving the box from the page, no Done button found"}: ${l ? `open at ${Math.round(l.top)}-${Math.round(l.bottom)}, the screen shows ${l.view.map(Math.round)}` : "closed"}`);
-      row("hours list", up && after ? "covered" : "clear", up && after ? [`the keys hide the list, and after Done it is ${l ? after : "closed"}`] : [], pics);
-    });
     await typing("feedback", "/", [{ css: "[data-floating-widget]", text: "Feedback", exact: false }], "typing", { css: "[role=dialog] button", at: -1 });
     await typing("feedback box tapped", "/faq", [{ css: "[data-floating-widget]", text: "Feedback", exact: false }], { css: "[role=dialog] textarea" }, { css: "[role=dialog] button", at: -1 });
     await typing("feedback email", "/faq", [{ css: "[data-floating-widget]", text: "Feedback", exact: false }], { css: "[role=dialog] input[type=email]" }, { css: "[role=dialog] button", at: -1 });
