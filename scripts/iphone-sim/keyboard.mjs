@@ -247,10 +247,33 @@ const phoneTool = {
     await sleep(700);
     return pageUrl;
   },
+  /** 3 tabs open, as people have: held sideways Safari then draws a second row, and our page loses that much (Andy's own phone, 2026-12-22). */
+  async tabs() {
+    if (page === null) await this.open("/__blank");
+    for (let i = 0; i < 2; i++) {
+      // The tab left behind goes to a page that never asks, or it would answer for the one in front.
+      await ask(`(setTimeout(() => location.assign("/__card"), 100), 1)`);
+      await sleep(2000);
+      const before = page;
+      simctl("openurl", phone.udid, `${HERE}/__blank`);
+      for (let k = 0; page === before; k++) { if (k > 300) throw new Error("the new tab did not open"); await sleep(100); }
+      await sleep(1500);
+    }
+    say(`  tabs: ${[...new Set((await order({ do: "tree" })).tree.match(/[^\n]*\btabs?\b[^\n]*/gi) ?? [])].slice(0, 6).map((l) => l.trim().slice(0, 140)).join(" | ") || "Safari does not say"}`);
+  },
   async turn(to) {
-    if (to !== way) await order({ do: "turn", way: to });
+    if (to === way) return;
+    // An iPhone 16e stayed upright once, and 5 "sideways" checks passed that proved nothing (2026-12-22): ask the page.
+    for (let go = 1; ; go++) {
+      await order({ do: "turn", way: to });
+      await sleep(800 * go);
+      if ((await ask("innerWidth > innerHeight")) === (to === "sideways")) break;
+      say(`  the phone did not turn ${to} (try ${go})`);
+      if (go === 4) throw new Error(`the phone did not turn ${to}`);
+      await order({ do: "turn", way: to === "sideways" ? "upright" : "sideways" });
+      await sleep(800);
+    }
     way = to;
-    await sleep(800);
   },
   /** Finds the offset between the page and the glass, with a tap on a blank page. */
   async aim() {

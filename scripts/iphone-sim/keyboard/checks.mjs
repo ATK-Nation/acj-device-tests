@@ -43,12 +43,15 @@ const LOOK = `((q) => {
   const r = e.getBoundingClientRect();
   const v = visualViewport;
   const seenTop = ${SEEN_TOP};
+  // What a card that scrolls inside lets you see of it: Feedback's own edge cut its Send while the numbers said "in view" (2026-12-22).
+  const cut = [-1e6, 1e6];
+  for (let c = e.parentElement; c && c !== document.body; c = c.parentElement) { const s = getComputedStyle(c); if (s.overflowY !== "visible") { const q = c.getBoundingClientRect(); cut[0] = Math.max(cut[0], q.top); cut[1] = Math.min(cut[1], q.bottom); } if (s.position === "fixed") break; }
   const cx = Math.min(innerWidth - 1, Math.max(0, r.left + r.width / 2)), cy = r.top + Math.min(r.height / 2, 20);
   const top = document.elementFromPoint(cx, cy);
   return {
     what: (e.getAttribute("aria-label") || e.innerText || e.placeholder || e.name || e.tagName).trim().slice(0, 40), tag: e.tagName,
     x: r.left + r.width / 2, y: r.top + r.height / 2, top: r.top, bottom: r.bottom, left: r.left, right: r.right,
-    view: [seenTop, seenTop + v.height], slid: v.offsetTop, scale: v.scale, inner: [innerWidth, innerHeight], root: document.documentElement.clientHeight, scrollY, pageTop: v.pageTop,
+    cut, view: [seenTop, seenTop + v.height], slid: v.offsetTop, scale: v.scale, inner: [innerWidth, innerHeight], root: document.documentElement.clientHeight, scrollY, pageTop: v.pageTop,
     over: top && top !== e && !e.contains(top) && !top.contains(e) ? (top.tagName + "." + String(top.className).slice(0, 60)) : "",
   };
 })`;
@@ -57,7 +60,7 @@ export const look = (p, q) => p.ask(`${LOOK}(${JSON.stringify(q)})`);
 /** How much of it the reader cannot see: under the keyboard, above the screen, or under something else. */
 export function hidden(l, keysTop = Infinity) {
   if (!l) return "not on the page";
-  const bottom = Math.min(l.view[1], keysTop), top = l.view[0];
+  const [from, to] = l.cut ?? [-1e6, 1e6], bottom = Math.min(l.view[1], keysTop, to), top = Math.max(l.view[0], from);
   const seen = Math.min(l.bottom, bottom) - Math.max(l.top, top);
   const tall = l.bottom - l.top;
   // A tall writing box may run on below; what is typed is at its top.
@@ -107,6 +110,15 @@ export async function runChecks(p, only) {
     for (; now.covered && s < 5; s++) { await p.sleep(1000); now = await seen(); }
     if (s && !now.covered) p.say(`    in view only after ${s} s more`);
     return now;
+  };
+  /** Before the checks themselves: a slow Mac's first page may never answer (Pro Max, 2026-12-22). A new Safari, once. */
+  const ready = async (fn) => {
+    try { return await fn(); } catch (e) {
+      if (!/did not (answer|open)|stopped|never/.test(e.message)) throw e;
+      p.say(`  no answer (${e.message.slice(0, 120)}), trying again`);
+      await p.fresh?.();
+      return fn();
+    }
   };
   const one = async (check, path, fn) => {
     if (only.length && !only.some((o) => check.startsWith(o))) return;
@@ -160,9 +172,9 @@ export async function runChecks(p, only) {
   });
 
   // ── the self-test: the check must catch a covered box, and pass a clear one
-  await p.aim();
+  await ready(() => p.aim());
   if (!only.length || only.includes("self-test")) {
-    for (const [page, want] of [["/__covered", true], ["/__clear", false], ["/__lifted", false]]) {
+    for (const [page, want] of [["/__covered", true], ["/__clear", false], ["/__lifted", false]]) await ready(async () => {
       // A slow Mac can miss one tap (2026-12-22): only a page that fails 3 times stops the run.
       let k = null;
       for (let go = 1; go <= 3 && !k; go++) {
@@ -185,7 +197,7 @@ export async function runChecks(p, only) {
         p.say(`  scrollBy(250) on a page with nothing to scroll: ${was} became ${await p.ask(where)} (scrollY, offsetTop, pageTop, the button's foot) ${await p.shot("self-test-scrolled")}`);
       }
       if (!!h !== want) throw new Error(`the self-test is wrong: ${page} must be ${want ? "covered" : "clear"}, and the check says "${h || "clear"}". Nothing below would mean anything`);
-    }
+    });
   }
 
   if (!only.length || only.includes("frame")) await one("frame", "/__frame", async () => {
@@ -209,8 +221,10 @@ export async function runChecks(p, only) {
   });
 
   for (const way of ["upright", "sideways"]) {
-    if (way === "sideways" && !only.includes("sideways") && only.length) break;
-    if (way === "sideways") { await p.turn("sideways"); await p.aim(); }
+    if (way === "sideways" && !only.includes("sideways") && !only.includes("tabs") && only.length) break;
+    if (way === "upright" && only.includes("tabs")) continue; // -f only=tabs,...: held sideways with the tabs row
+    if (only.includes("tabs")) await p.tabs();
+    if (way === "sideways") { await ready(() => p.turn("sideways")); await ready(() => p.aim()); await p.shot("turned"); }
     // Everything at the bottom edge: with Safari's bar big, then small, then at the page's end.
     await one("bottom", "", async () => {
       const notes = [], pics = [];
