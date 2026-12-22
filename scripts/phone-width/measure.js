@@ -288,6 +288,13 @@
   const brand = rgba(getComputedStyle(document.documentElement).getPropertyValue("--primary").trim() || "transparent");
   const isBrandWhite = (fg, bg) =>
     brand[3] > 0 && fg.slice(0, 3).every((v) => v >= 250) && [0, 1, 2].every((i) => Math.abs(bg[i] - brand[i]) <= 3);
+  // Bright Bold Orange TEXT in light mode is KEPT (Andy, 2026-12-04, picked it on /home-preview/bright-orange
+  // over the deeper "dirty dark orange", knowing it is 3.0:1 on white, 2.76:1 on the grey page and 2.5:1 on
+  // --primary-soft). So it is neither a FAIL nor a warning (Andy, 2026-12-22: "stop calling it a fault"); chats
+  // kept reporting it and proposing a darker orange. Only that exact colour, and only down to 2.4:1: orange
+  // text on an orange fill, or any other colour, is still caught.
+  const brandText = rgba(getComputedStyle(document.documentElement).getPropertyValue("--primary-text").trim() || "transparent");
+  const isBrandText = (fg, ratio) => brandText[3] > 0 && ratio >= 2.4 && [0, 1, 2].every((i) => Math.abs(fg[i] - brandText[i]) <= 3);
   for (const { n, host, r } of texts) {
     if (host.closest(":disabled, [aria-disabled=true]")) continue;
     // A picture or video painted under this text, not inside its own box.
@@ -310,7 +317,7 @@
     const ratio = (Math.max(L1, L2) + 0.05) / (Math.min(L1, L2) + 0.05);
     const size = parseFloat(s.fontSize);
     const large = size >= 24 || (size >= 18.66 && +s.fontWeight >= 700);
-    const level = ratio < 3 ? "contrastFail" : ratio < 4.5 && !large && !isBrandWhite(fg, bg) ? "lowContrast" : null;
+    const level = isBrandText(fg, ratio) ? null : ratio < 3 ? "contrastFail" : ratio < 4.5 && !large && !isBrandWhite(fg, bg) ? "lowContrast" : null;
     if (!level) continue;
     const key = `${level}|${hex(fg)}|${hex(bg)}|${typeof host.className === "string" ? host.className : host.tagName}`;
     const hit = seen.get(key);

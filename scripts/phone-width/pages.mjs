@@ -47,3 +47,39 @@ export const NOT_SWEPT = {
   "/oauth/authorize": "needs a live OAuth request from an AI app",
   "/permissions-probe": "a development probe page, not a member page",
 };
+
+/**
+ * THE PAGE OF ONE THING: one chat, one job, one company. No sweep opened these until 2026-12-22, so
+ * "every page and pop-up is checked" was said while Chat Settings, Create a Group, Report and Edit
+ * Company had never been opened. A check opens `from`, follows the first link that fits `link` (its first
+ * group, plus `then`), and measures that page. `path` is its name in the check and its memory.
+ */
+const ID = "[0-9a-f]{8}-[0-9a-f-]{27}";
+export const ONE_OF_EACH = [
+  { path: "/messages/one", from: "/messages", link: `^(/messages/${ID})$`, signedIn: true },
+  { path: "/dashboard/jobs/one", from: "/dashboard/jobs", link: `^(/dashboard/jobs/${ID})$`, signedIn: true },
+  { path: "/dashboard/jobs/one/edit", from: "/dashboard/jobs", link: `^(/dashboard/jobs/${ID})$`, then: "/edit", signedIn: true },
+  { path: "/post-job/one/enhance", from: "/dashboard/jobs", link: `^/dashboard/jobs(/${ID})$`, before: "/post-job", then: "/enhance", signedIn: true },
+  { path: "/dashboard/applications/one", from: "/dashboard/applications", link: `^(/dashboard/applications/${ID})$`, signedIn: true },
+  { path: "/discover/post/one", from: "/discover", link: "^(/discover/post/[^/]+)$", signedIn: true },
+  { path: "/jobs/one", from: "/jobs", link: "^(/jobs/(?!in/)[^/]+)$" },
+  { path: "/company/one", from: "/dashboard/company", link: "^(/company/[^/]+)$", signedIn: true },
+  { path: "/@one", from: "/leaderboard", link: "^(/@[^/]+)$" },
+  { path: "/@one/p/one", from: "/discover", link: "^(/@[^/]+/p/[^/]+)$", signedIn: true },
+];
+
+/** Pages of one thing that no sweep opens, each with why (`test:hidden-below-breakpoint`). */
+export const ONE_NOT_SWEPT = {
+  "/b/[slug]": "the same page as /@name",
+  "/hire/[tool]": "in DEFAULT_PATHS: /hire/claude-code",
+  "/jobs/in/[location]": "in DEFAULT_PATHS: /jobs/in/remote",
+  "/talent/[location]": "in DEFAULT_PATHS: /talent/united-states",
+  "/dashboard/jobs/[id]/try-yourself": "starts the AI interview: needs a microphone",
+  "/dashboard/mcp/approve/[id]": "needs a live request from an AI app",
+  "/dashboard/mcp/revoke/[id]": "needs a live request from an AI app",
+  "/reference/[token]": "needs a secret link sent by email",
+  "/admin/inbox/[key]": "needs a mail in the shared inbox, and the test database has none",
+  "/call/space/[spaceId]": "needs a camera and a live call",
+  "/call/[meetingId]": "needs a camera and a live call",
+  "/interview/[id]": "needs a microphone and a live interview",
+};
