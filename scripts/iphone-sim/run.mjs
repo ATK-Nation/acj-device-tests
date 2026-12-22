@@ -332,7 +332,12 @@ for (const key of wantKeys) {
       const shot = `${OUT}/${fileName(sim.name)}${way === "sideways" ? "-sideways" : ""}-${fileName(path)}.png`;
       let res;
       try {
-        res = await checkPage(sid, sim, base + path, shot);
+        // No answer is tried once more: Safari on a free Mac can stand still for 25 s (2026-12-22). A fault is an answer.
+        res = await checkPage(sid, sim, base + path, shot).catch(async (e) => {
+          console.log(`      ${path}: no answer (${e.message.slice(0, 120)}), trying again`);
+          await sleep(3000);
+          return checkPage(sid, sim, base + path, shot);
+        });
         // The simulator saves the screen upright; turn a sideways picture to read normally.
         if (way === "sideways") await run("sips", ["-r", "270", shot], { timeout: 30_000 }).catch(() => {});
       } catch (e) {
