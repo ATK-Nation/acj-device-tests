@@ -223,8 +223,10 @@ export async function runChecks(p, only) {
   for (const way of ["upright", "sideways"]) {
     if (way === "sideways" && !only.includes("sideways") && !only.includes("tabs") && only.length) break;
     if (way === "upright" && only.includes("tabs")) continue; // -f only=tabs,...: held sideways with the tabs row
-    if (only.includes("tabs")) await p.tabs();
-    if (way === "sideways") { await ready(() => p.turn("sideways")); await ready(() => p.aim()); await p.shot("turned"); }
+    if (way === "sideways") {
+      await ready(() => p.turn("sideways"));
+      if (only.includes("tabs")) await p.tabs();
+      await ready(() => p.aim()); await p.shot("turned"); }
     // Everything at the bottom edge: with Safari's bar big, then small, then at the page's end.
     await one("bottom", "", async () => {
       const notes = [], pics = [];

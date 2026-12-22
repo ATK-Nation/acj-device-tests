@@ -247,19 +247,27 @@ const phoneTool = {
     await sleep(700);
     return pageUrl;
   },
-  /** 3 tabs open, as people have: held sideways Safari then draws a second row, and our page loses that much (Andy's own phone, 2026-12-22). */
+  /** 3 tabs open, as people have: held sideways a big iPhone then draws a second row, and our page loses that much (Andy's own Pro Max, 2026-12-22). */
   async tabs() {
-    if (page === null) await this.open("/__blank");
-    for (let i = 0; i < 2; i++) {
+    const tall = await ask("innerHeight");
+    for (let i = 1; i <= 2; i++) {
       // The tab left behind goes to a page that never asks, or it would answer for the one in front.
       await ask(`(setTimeout(() => location.assign("/__card"), 100), 1)`);
       await sleep(2000);
+      // Safari's own + : a link from outside took over the tab that was there, and no row ever came.
+      let how = "";
+      for (const name of ["New Tab", "NewTabButton", "New tab", "plus", "Add"]) if (!how && (await order({ do: "press", name })).pressed) how = name;
+      await sleep(1500);
+      const pic = await this.shot(`tab-${i}`);
+      say(`  tab ${i}: ${how ? `pressed "${how}"` : `no New Tab button: ${[...new Set((await order({ do: "tree" })).tree.match(/Button, .*/g) ?? [])].slice(0, 30).join(" | ").slice(0, 2500)}`} ${pic}`);
       const before = page;
-      simctl("openurl", phone.udid, `${HERE}/__blank`);
+      await order({ do: "open", url: `${HERE}/__blank` });
       for (let k = 0; page === before; k++) { if (k > 300) throw new Error("the new tab did not open"); await sleep(100); }
       await sleep(1500);
     }
-    say(`  tabs: ${[...new Set((await order({ do: "tree" })).tree.match(/[^\n]*\btabs?\b[^\n]*/gi) ?? [])].slice(0, 6).map((l) => l.trim().slice(0, 140)).join(" | ") || "Safari does not say"}`);
+    const now = await ask("innerHeight");
+    // Never call it tested when the row did not come: that is an answer about one tab.
+    say(`  ${tall - now > 20 ? `the tabs row is there: it takes ${tall - now}px` : "NO tabs row on this phone"} (the page was ${tall}px tall, now ${now}) ${await this.shot("tabs")}`);
   },
   async turn(to) {
     if (to === way) return;
