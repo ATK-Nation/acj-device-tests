@@ -95,6 +95,13 @@ export async function runChecks(p, only) {
     }
     return null;
   };
+  /** On a slow Mac the page moves up seconds after the keys (iPhone 17e, 2026-12-22): covered only counts if it still is 5 s later. */
+  const settled = async (seen) => {
+    let now = await seen(), s = 0;
+    for (; now.covered && s < 5; s++) { await p.sleep(1000); now = await seen(); }
+    if (s && !now.covered) p.say(`    in view only after ${s} s more`);
+    return now;
+  };
   const one = async (check, path, fn) => {
     if (only.length && !only.some((o) => check.startsWith(o))) return;
     try {
@@ -115,10 +122,9 @@ export async function runChecks(p, only) {
     if (!k && box !== "typing") { p.say(`    ${check}: no keyboard yet, tapping again`); await p.ask("document.activeElement?.blur()"); await p.sleep(1500); await tap(box); k = await keys(); }
     if (!k) { row(check, "could not check", ["the keyboard did not open"], [await p.shot(`${check}-no-keyboard`)]); return; }
     await p.sleep(700);
+    const { l, h } = await settled(async () => { const l = await look(p, "typing"), h = hidden(l); return { l, h, covered: h }; });
     pics.push(await p.shot(`${check}-keyboard`));
     const notes = [], info = [];
-    const l = await look(p, "typing");
-    const h = hidden(l);
     if (h) notes.push(`the box you type in: ${h}`);
     info.push(`box ${JSON.stringify(l && [l.what, Math.round(l.top), Math.round(l.bottom), l.view.map(Math.round), l.root, Math.round(l.scrollY), Math.round(l.slid)])}, keys ${k.keys.map(Math.round)}`);
     if (button) {
@@ -154,7 +160,7 @@ export async function runChecks(p, only) {
       }
       if (!k) throw new Error("the on-screen keyboard never opened, so no picture here would mean anything");
       await p.sleep(600);
-      const l = await look(p, "typing"), b = await look(p, { css: "#send" }), h = hidden(l) || hidden(b);
+      const { l, b, covered: h } = await settled(async () => { const l = await look(p, "typing"), b = await look(p, { css: "#send" }); return { l, b, covered: hidden(l) || hidden(b) }; });
       const pic = await p.shot(`self-test-${page.slice(3)}`);
       p.say(`  self-test ${page}: ${h || "clear"}; keys ${k.keys.map(Math.round)}, box ${Math.round(l.top)}-${Math.round(l.bottom)}, send ${Math.round(b.top)}-${Math.round(b.bottom)}, seen ${l.view.map(Math.round)}, slid ${Math.round(l.slid)}, root ${l.root}, inner ${l.inner} ${pic}`);
       if (page === "/__covered") {
