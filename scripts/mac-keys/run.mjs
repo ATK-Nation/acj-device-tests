@@ -160,7 +160,8 @@ for (const key of KEYS) {
   } catch (err) {
     couldNotCheck(`macOS refused the key press for ${key.label}: ${String(err.stderr || err.message).trim()}`);
   }
-  await until(() => lastKey, 2_000);
+  // 10 s, not 2: a free Mac can be this slow (2026-12-22). A key that arrives goes on at once.
+  await until(() => lastKey, 10_000);
 
   const problems = [];
   if (!lastKey) {
