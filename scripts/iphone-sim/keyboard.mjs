@@ -247,6 +247,19 @@ const phoneTool = {
     await sleep(700);
     return pageUrl;
   },
+  /** 3 tabs open, as people have: held sideways Safari then draws a second row, and our page loses that much (Andy's own phone, 2026-12-22). */
+  async tabs() {
+    if (page === null) await this.open("/__blank");
+    for (let i = 0; i < 2; i++) {
+      // The tab left behind goes to a page that never asks, or it would answer for the one in front.
+      await ask(`(setTimeout(() => location.assign("/__card"), 100), 1)`);
+      await sleep(2000);
+      const before = page;
+      simctl("openurl", phone.udid, `${HERE}/__blank`);
+      for (let k = 0; page === before; k++) { if (k > 300) throw new Error("the new tab did not open"); await sleep(100); }
+      await sleep(1500);
+    }
+  },
   async turn(to) {
     if (to !== way) await order({ do: "turn", way: to });
     way = to;
