@@ -210,6 +210,10 @@ let way = "upright";
 let player = true;
 const touch = (at, hold) => (player ? order({ do: "path", path: [...at, 0, ...at, hold] }) : order({ do: "touch", at, hold }));
 const place = {}; // where the page's own 0,0 sits on the glass, each way
+const tallAt = {}; // how tall the page was then
+// Sideways Safari's bar is at the top: once it is small the page starts that much higher (64px on an iPhone 17),
+// and a tap on Filters landed on the card below it (2026-12-22). Upright the bar is at the bottom.
+const rose = async () => (way === "sideways" ? Math.max(0, (await ask("innerHeight")) - tallAt[way]) : 0);
 let shots = 0;
 const phoneTool = {
   name, ask, order, sleep, say,
@@ -250,15 +254,18 @@ const phoneTool = {
     if (!t) say((await order({ do: "tree" })).tree.slice(0, 6000));
     if (!t) throw new Error("the finger's tap never reached the page");
     place[way] = [at[0] - t[0], at[1] - t[1]];
+    tallAt[way] = await ask("innerHeight");
     say(`  ${way}: the page starts at ${place[way].map(Math.round)} on the glass`);
   },
   async tapAt(x, y, hold = 0.08) {
     // Boxes are counted from the top of what is seen (checks.mjs), so that is the glass too.
     const v = await ask(SEEN_TOP);
-    const gx = x + place[way][0], gy = y - v + place[way][1];
+    const gx = x + place[way][0], gy = y - v + place[way][1] - (await rose());
     await touch([gx, gy], hold);
   },
   async swipe(x, from, to) {
+    const up = await rose(); // the bar may have shrunk since the last one
+    from -= up; to -= up;
     if (!player) { // where the path player's touch never lands (sideways, iOS 26.5), Xcode's own drag does
       await order({ do: "drag", from: [x + place[way][0], from + place[way][1]], to: [x + place[way][0], to + place[way][1]] });
       return sleep(900);
