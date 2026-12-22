@@ -45,6 +45,19 @@ jobs:
         with:
           node-version: 24
       - run: |
+          if [ "$PART" = "address" ]; then mkdir -p mac-measure-output; cat > a.swift <<'SWIFT'
+          import Contacts
+          import Foundation
+          let codes = Locale.Region.isoRegions.map { $0.identifier }.filter { $0.count == 2 && $0.allSatisfy { $0.isLetter } }.sorted()
+          var out = ""
+          for cc in codes {
+            let a = CNMutablePostalAddress(); a.street = "STREET"; a.city = "CITY"; a.state = "STATE"; a.postalCode = "ZIP"; a.subLocality = ""; a.isoCountryCode = cc
+            let f = CNPostalAddressFormatter.string(from: a, style: .mailingAddress).replacingOccurrences(of: "\n", with: " / ")
+            out += "\(cc)\t\(f)\n"
+          }
+          print(out)
+          SWIFT
+          swift a.swift > mac-measure-output/address.tsv; sw_vers > mac-measure-output/mac.txt; wc -l mac-measure-output/address.tsv; exit 0; fi
           if [ "$PART" = "ios-tokens" ]; then node scripts/mac-measure/ios-tokens.mjs; elif [ "$PART" = "messages" ]; then node scripts/mac-measure/messages.mjs; elif [ "$PART" = "sidebar" ]; then node scripts/mac-measure/sidebar.mjs; elif [ "$PART" = "toolbar" ]; then node scripts/mac-measure/toolbar.mjs; elif [ "$PART" = "symbols" ]; then node scripts/mac-measure/symbols.mjs; elif [ "$PART" = "lock-shape" ]; then node scripts/mac-measure/symbols.mjs shape; elif [ "$PART" = "icon-text" ]; then node scripts/mac-measure/icon-text.mjs; elif [ "$PART" = "tooltip" ]; then node scripts/mac-measure/tooltip.mjs; elif [ "$PART" = "caret" ]; then node scripts/mac-measure/caret.mjs; elif [ "$PART" = "calendar" ]; then node scripts/mac-measure/calendar.mjs; elif [ "$PART" = "calendar-fix" ]; then node scripts/mac-measure/calendar.mjs fix; elif [ "$PART" = "controls" ]; then node scripts/mac-measure/controls.mjs; elif [ "$PART" = "glass" ]; then node scripts/mac-measure/glass.mjs; elif [ "$PART" = "glass-mac" ]; then node scripts/mac-measure/glass-mac.mjs; elif [ "$PART" = "ios-apps" ]; then node scripts/mac-measure/ios-apps.mjs; elif [ "$PART" = "vision" ]; then node scripts/mac-measure/vision.mjs; elif [ "$PART" = "capsule" ]; then node scripts/mac-measure/capsule.mjs; elif [ "$PART" = "ios-press" ]; then node scripts/mac-measure/ios-press.mjs; elif [ "$PART" = "typing-dots" ]; then node scripts/mac-measure/typing-dots.mjs; elif [ "$PART" = "ios-chat" ]; then node scripts/mac-measure/ios-chat.mjs; elif [ "$PART" = "ios-jiggle" ]; then node scripts/mac-measure/ios-jiggle.mjs; elif [ "$PART" = "dim" ]; then node scripts/mac-measure/dim.mjs; elif [ "$PART" = "mail" ]; then node scripts/mac-measure/mail.mjs; elif [ "$PART" = "ai-button" ]; then node scripts/mac-measure/ai-button.mjs; elif [ "$PART" = "pills" ]; then node scripts/mac-measure/controls.mjs pills; elif [ "$PART" = "motion" ]; then node scripts/mac-measure/motion.mjs; else node scripts/mac-measure/run.mjs; fi
         env:
           PART: ${{ inputs.part }}
