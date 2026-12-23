@@ -224,6 +224,9 @@ const tallAt = {}; // how tall the page was then
 // and a tap on Filters landed on the card below it (2026-12-22). Upright the bar is at the bottom.
 const rose = async () => (way === "sideways" ? Math.max(0, (await ask("innerHeight")) - tallAt[way]) : 0);
 let shots = 0;
+/** A page opened from outside lands in a 2nd tab when the one before is still loading. Sideways that adds Safari's row of tabs:
+ *  48px for our page, not 78, so a "clear" with 1 tab was not about 1 tab (17e, 2026-12-22). */
+let extraTab = false;
 const phoneTool = {
   name, ask, order, sleep, say,
   get way() { return way; },
@@ -240,6 +243,7 @@ const phoneTool = {
     for (let i = 0; page === before; i++) {
       // Now and then the page does not move on by itself: then from outside, as at the start.
       if (i === 80) { say(`  ${path} did not open from the page (${await this.shot("stuck")}), trying from outside`);
+        extraTab = true;
         await order({ do: "open", url: HERE + path }).catch(async () => { await this.fresh(); await order({ do: "open", url: HERE + path }); }); }
       if (i > 400) throw new Error(`${path} did not open`);
       await sleep(100);
@@ -301,6 +305,7 @@ const phoneTool = {
     place[way] = [at[0] - t[0], at[1] - t[1]];
     tallAt[way] = await ask("innerHeight");
     say(`  ${way}: the page starts at ${place[way].map(Math.round)} on the glass`);
+    if (extraTab && way === "sideways") say("  NOT 1 TAB: a stuck page was opened in a 2nd tab, so Safari may show its row of tabs. For 1 tab, run it again.");
   },
   async tapAt(x, y, hold = 0.08) {
     // Boxes are counted from the top of what is seen (checks.mjs), so that is the glass too.
