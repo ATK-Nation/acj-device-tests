@@ -337,7 +337,7 @@ finger.kill();
 writeFileSync(`${OUT}/finger.log`, fingerLog.slice(-200_000));
 rmSync(DIR, { recursive: true, force: true });
 writeFileSync(`${OUT}/report.json`, JSON.stringify(result, null, 2));
-say(`\n${name}: ${result.length} checks, ${result.filter((r) => r.status === "covered").length} covered, ${result.filter((r) => r.status === "could not check").length} could not be checked.`);
+say(`\n${name}: ${result.length} checks, ${result.filter((r) => r.status === "covered").length} covered, ${result.filter((r) => r.status === "no room").length} with no room (Safari's doing), ${result.filter((r) => r.status === "could not check").length} could not be checked.`);
 summary();
 server.close();
 process.exit(result.some((r) => r.status === "covered") ? 1 : result.some((r) => r.status === "could not check") ? 2 : 0);

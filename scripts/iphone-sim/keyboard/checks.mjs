@@ -171,7 +171,9 @@ export async function runChecks(p, only) {
     if (Math.abs(after[2] - bodyBefore[2]) > 2) info.push(`the screen shows ${Math.round(after[2])}px after, ${Math.round(bodyBefore[2])}px before`);
     pics.push(await p.shot(`${check}-closed`));
     p.say(`    ${info.join("; ")}`);
-    row(check, notes.length ? "covered" : "clear", notes, pics);
+    // "No room" is not our fault and not "clear" either: it said clear with 4px left and the words behind Safari's bar (iPhone 17e, 3 tabs, 2026-12-22).
+    const left = l ? Math.round(l.view[1] - l.view[0]) : 99;
+    row(check, notes.length ? "covered" : left < 24 ? "no room" : "clear", notes.length || left >= 24 ? notes : [`Safari leaves ${left}px, so the box is as high as it can go and its words are behind Safari's bar`], pics);
   });
 
   // ── the self-test: the check must catch a covered box, and pass a clear one
