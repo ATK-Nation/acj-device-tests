@@ -224,18 +224,18 @@ const tallAt = {}; // how tall the page was then
 // and a tap on Filters landed on the card below it (2026-12-22). Upright the bar is at the bottom.
 const rose = async () => (way === "sideways" ? Math.max(0, (await ask("innerHeight")) - tallAt[way]) : 0);
 let shots = 0;
-/** A page opened from outside lands in a 2nd tab when the one before is still loading. Sideways that adds Safari's row of tabs:
- *  48px for our page, not 78, so a "clear" with 1 tab was not about 1 tab (17e, 2026-12-22). */
-let extraTab = false;
 const phoneTool = {
   name, ask, order, sleep, say,
   get way() { return way; },
+  /** Why nothing here can be called clear, or "" (checks.mjs, row). */
+  doubt: "",
   /** GitHub ends the job at 40 minutes, summary and all (workflows/iphone-keyboard.yml): stop asking before that. */
   late: () => process.uptime() > 32 * 60,
   /** Xcode waits for Safari to be "idle" before every order. Once it never is, each step after it waits 90 s too (2026-12-22). */
   async fresh() { say("  Safari is stuck, starting it again"); await again(true); },
   async open(path) {
     const before = page;
+    let outside = false;
     jobs.length = 0;
     // The first page comes from outside; after that the page itself goes on, as a link does.
     if (before === null) await order({ do: "open", url: HERE + path });
@@ -243,13 +243,15 @@ const phoneTool = {
     for (let i = 0; page === before; i++) {
       // Now and then the page does not move on by itself: then from outside, as at the start.
       if (i === 80) { say(`  ${path} did not open from the page (${await this.shot("stuck")}), trying from outside`);
-        extraTab = true;
+        outside = true;
         await order({ do: "open", url: HERE + path }).catch(async () => { await this.fresh(); await order({ do: "open", url: HERE + path }); }); }
       if (i > 400) throw new Error(`${path} did not open`);
       await sleep(100);
     }
     for (let i = 0; i < 30; i++) { if (i > 1 && !(await ask("!!document.querySelector('.animate-pulse')"))) break; await sleep(300); }
     await sleep(700);
+    // Opened from outside while held sideways: that can add a 2nd tab, and Safari's row of tabs takes 46px of our page.
+    if (outside && way === "sideways" && !only.includes("tabs") && tallAt[way] - (await ask("innerHeight")) > 20) this.stray();
     return pageUrl;
   },
   /** 3 tabs open, as people have: held sideways a big iPhone then draws a second row, and our page loses that much (Andy's own Pro Max, 2026-12-22). */
@@ -272,6 +274,7 @@ const phoneTool = {
     }
     const now = await ask("innerHeight");
     // Never call it tested when the row did not come: that is an answer about one tab.
+    this.doubt = tall - now > 20 ? "" : "the row of tabs never came, so this says nothing about several tabs";
     say(`  ${tall - now > 20 ? `the tabs row is there: it takes ${tall - now}px` : "NO tabs row on this phone"} (the page was ${tall}px tall, now ${now}) ${await this.shot("tabs")}`);
   },
   async turn(to) {
@@ -305,7 +308,13 @@ const phoneTool = {
     place[way] = [at[0] - t[0], at[1] - t[1]];
     tallAt[way] = await ask("innerHeight");
     say(`  ${way}: the page starts at ${place[way].map(Math.round)} on the glass`);
-    if (extraTab && way === "sideways") say("  NOT 1 TAB: a stuck page was opened in a 2nd tab, so Safari may show its row of tabs. For 1 tab, run it again.");
+    // A stuck page opened from outside lands in a 2nd tab, and Safari adds its row of tabs: 110 from the top, not 64.
+    // The 17e run said "clear" with 48px left, where 1 tab leaves 78 (2026-12-22).
+    if (way === "sideways" && place[way][1] > 90 && !only.includes("tabs")) this.stray();
+  },
+  stray() {
+    this.doubt = "NOT 1 TAB: Safari shows its row of tabs, so this says nothing about 1 tab. Run it again";
+    say(`  ${this.doubt}`);
   },
   async tapAt(x, y, hold = 0.08) {
     // Boxes are counted from the top of what is seen (checks.mjs), so that is the glass too.

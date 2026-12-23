@@ -76,6 +76,9 @@ export function hidden(l, keysTop = Infinity) {
 export async function runChecks(p, only) {
   const out = [];
   const row = (check, status, notes, pictures = []) => {
+    // Safari's tabs are not what this run is about (keyboard.mjs says why): only a covered box is still an answer.
+    // It printed a warning and ended as "clear", so nobody saw it (2026-12-23).
+    if (p.doubt && status !== "covered") { notes = [p.doubt, ...notes]; status = "could not check"; }
     out.push({ check, way: p.way, status, notes, pictures });
     p.say(`${status.padEnd(16)} ${check} (${p.way})${notes.length ? `: ${notes.join("; ")}` : ""}`);
   };
