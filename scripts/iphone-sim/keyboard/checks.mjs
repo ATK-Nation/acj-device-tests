@@ -117,10 +117,11 @@ export async function runChecks(p, only) {
     if (s && !now.covered) p.say(`    in view only after ${s} s more`);
     return now;
   };
-  /** Before the checks themselves: a slow Mac's first page may never answer (Pro Max, 2026-12-22). A new Safari, once. */
+  /** Before the checks themselves: a slow Mac's first page may never answer (Pro Max, 2026-12-22),
+   *  or Safari stays upright however often the phone is turned (iPhone 16e, 2026-12-22 and 23). A new Safari, once. */
   const ready = async (fn) => {
     try { return await fn(); } catch (e) {
-      if (!/did not (answer|open)|stopped|never/.test(e.message)) throw e;
+      if (!/did not (answer|open|turn)|stopped|never/.test(e.message)) throw e;
       p.say(`  no answer (${e.message.slice(0, 120)}), trying again`);
       await p.fresh?.();
       return fn();
