@@ -8,6 +8,7 @@ const PAGES = ["/", "/builders", "/jobs", "/jobs/in/remote", "/discover", "/disc
 const BOXES = (box, send, around = "") => `<body style="margin:0;font:16px system-ui"><button id="go" style="position:fixed;top:120px;left:20px;width:200px;height:60px" onclick="document.querySelector('input').focus()">Open</button><div id="box" style="${around}"><input aria-label="a box" style="font-size:16px;${box}"><button id="send" style="${send}">Send</button></div>`;
 /** Pages served from the Mac itself: a blank one to aim with, and the self-test. */
 export const TEST_PAGES = {
+  "/__bubble": `<body style="margin:0;font:16px system-ui;height:100vh"><div id="b" style="position:absolute;top:200px;left:20px;width:220px;padding:12px;background:#36c;color:#fff">Hello there, can we talk today?</div><script>window.heard=[];const b=document.getElementById("b");for(const n of ["touchstart","touchend","touchcancel","contextmenu"])b.addEventListener(n,()=>heard.push(n));b.addEventListener("click",(e)=>heard.push("click "+e.pointerType));b.addEventListener("mouseenter",()=>{heard.push("mouseenter");if(document.getElementById("bar"))return;const d=document.createElement("div");d.id="bar";d.style.cssText="position:fixed;top:140px;left:20px;background:#ddd;padding:8px";d.innerHTML='<button id="more" style="width:60px;height:32px">...</button>';document.body.append(d);document.getElementById("more").onclick=()=>heard.push("more clicked")});b.addEventListener("mouseleave",()=>heard.push("mouseleave"))</script>`,
   // Stripe's card boxes are a page of theirs inside ours. What does OUR page hear when one is tapped?
   "/__frame": `<body style="margin:0;font:16px system-ui"><div style="position:fixed;left:0;right:0;bottom:0;height:300px;background:#cde"><input id="own" aria-label="our own box" style="position:absolute;top:16px;left:16px;font-size:16px;height:40px"><iframe id="card" style="position:absolute;top:120px;left:0;width:300px;height:80px;border:0"></iframe></div><script>window.heard=[];for(const n of ["focusin","focusout"])document.addEventListener(n,e=>heard.push(n+" "+e.target.tagName));for(const n of ["blur","focus"])window.addEventListener(n,()=>heard.push("window "+n));for(const n of ["resize","scroll"])visualViewport.addEventListener(n,()=>heard.push("view "+n+" "+Math.round(visualViewport.height)));card.src=location.href.replace("127.0.0.1","localhost").replace("__frame","__card")</script>`,
   "/__card": `<body style="margin:0"><input aria-label="card" style="font-size:16px;height:50px;width:280px">`,
@@ -74,6 +75,20 @@ export function hidden(l, keysTop = Infinity) {
 }
 
 export async function runChecks(p, only) {
+  if (only[0] === "press") {
+    await p.aim();
+    const out = [];
+    for (const [label, hold] of [["long press 1.2 s", 1.2], ["long press 2 s", 2], ["tap", 0.08]]) {
+      await p.open("/__bubble");
+      await p.tapAt(130, 222, hold);
+      await p.sleep(1500);
+      const h = await p.ask("window.heard");
+      p.say(`${label}: ${h.join(", ")} ${await p.shot(label)}`);
+      if (label === "tap") { await p.tapAt(130, 222); await p.sleep(1000); p.say(`a second tap on the message: ${(await p.ask("window.heard")).join(", ")}`); await p.tapAt(58, 164); await p.sleep(1000); p.say(`then a tap on the bar's button: ${(await p.ask("window.heard")).join(", ")}`); }
+      out.push({ check: label, way: p.way, status: h.includes("touchstart") ? "clear" : "could not check", notes: h, pictures: [] });
+    }
+    return out;
+  }
   const out = [];
   const row = (check, status, notes, pictures = []) => {
     // Safari's tabs are not what this run is about (keyboard.mjs says why): only a covered box is still an answer.

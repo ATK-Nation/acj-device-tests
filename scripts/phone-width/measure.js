@@ -294,6 +294,10 @@
   // kept reporting it and proposing a darker orange. Only that exact colour, and only down to 2.4:1: orange
   // text on an orange fill, or any other colour, is still caught.
   const brandText = rgba(getComputedStyle(document.documentElement).getPropertyValue("--primary-text").trim() || "transparent");
+  // Bright green, gold and blue words stay bright on white (Andy, 2026-12-25). Never darken
+  // one to pass here. The same list: BRIGHT_ON_LIGHT in scripts/lib/a11y-rules.mjs.
+  const BRIGHT = ["#14c65c", "#00bcff", "#ffb900", "#fe9a00"].map((h) => rgba(h));
+  const isBright = (fg, bg) => lum(bg) >= 0.7 && BRIGHT.some((b) => [0, 1, 2].every((i) => Math.abs(fg[i] - b[i]) <= 3));
   const isBrandText = (fg, ratio) => brandText[3] > 0 && ratio >= 2.4 && [0, 1, 2].every((i) => Math.abs(fg[i] - brandText[i]) <= 3);
   for (const { n, host, r } of texts) {
     if (host.closest(":disabled, [aria-disabled=true]")) continue;
@@ -317,7 +321,7 @@
     const ratio = (Math.max(L1, L2) + 0.05) / (Math.min(L1, L2) + 0.05);
     const size = parseFloat(s.fontSize);
     const large = size >= 24 || (size >= 18.66 && +s.fontWeight >= 700);
-    const level = isBrandText(fg, ratio) ? null : ratio < 3 ? "contrastFail" : ratio < 4.5 && !large && !isBrandWhite(fg, bg) ? "lowContrast" : null;
+    const level = isBrandText(fg, ratio) || isBright(fg, bg) ? null : ratio < 3 ? "contrastFail" : ratio < 4.5 && !large && !isBrandWhite(fg, bg) ? "lowContrast" : null;
     if (!level) continue;
     const key = `${level}|${hex(fg)}|${hex(bg)}|${typeof host.className === "string" ? host.className : host.tagName}`;
     const hit = seen.get(key);
