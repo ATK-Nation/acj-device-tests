@@ -8,10 +8,11 @@ const PAGES = ["/", "/builders", "/jobs", "/jobs/in/remote", "/discover", "/disc
 const BOXES = (box, send, around = "") => `<body style="margin:0;font:16px system-ui"><button id="go" style="position:fixed;top:120px;left:20px;width:200px;height:60px" onclick="document.querySelector('input').focus()">Open</button><div id="box" style="${around}"><input aria-label="a box" style="font-size:16px;${box}"><button id="send" style="${send}">Send</button></div>`;
 /** Pages served from the Mac itself: a blank one to aim with, and the self-test. */
 export const TEST_PAGES = {
-  "/__bubble": `<body style="margin:0;font:16px system-ui;height:100vh"><div id="b" style="position:absolute;top:200px;left:20px;width:220px;padding:12px;background:#36c;color:#fff">Hello there, can we talk today?</div><script>window.heard=[];const b=document.getElementById("b");for(const n of ["touchstart","touchend","touchcancel","contextmenu"])b.addEventListener(n,()=>heard.push(n));b.addEventListener("click",(e)=>heard.push("click "+e.pointerType));b.addEventListener("mouseenter",()=>{heard.push("mouseenter");if(document.getElementById("bar"))return;const d=document.createElement("div");d.id="bar";d.style.cssText="position:fixed;top:140px;left:20px;background:#ddd;padding:8px";d.innerHTML='<button id="more" style="width:60px;height:32px">...</button>';document.body.append(d);document.getElementById("more").onclick=()=>heard.push("more clicked")});b.addEventListener("mouseleave",()=>heard.push("mouseleave"))</script>`,
   // Stripe's card boxes are a page of theirs inside ours. What does OUR page hear when one is tapped?
   "/__frame": `<body style="margin:0;font:16px system-ui"><div style="position:fixed;left:0;right:0;bottom:0;height:300px;background:#cde"><input id="own" aria-label="our own box" style="position:absolute;top:16px;left:16px;font-size:16px;height:40px"><iframe id="card" style="position:absolute;top:120px;left:0;width:300px;height:80px;border:0"></iframe></div><script>window.heard=[];for(const n of ["focusin","focusout"])document.addEventListener(n,e=>heard.push(n+" "+e.target.tagName));for(const n of ["blur","focus"])window.addEventListener(n,()=>heard.push("window "+n));for(const n of ["resize","scroll"])visualViewport.addEventListener(n,()=>heard.push("view "+n+" "+Math.round(visualViewport.height)));card.src=location.href.replace("127.0.0.1","localhost").replace("__frame","__card")</script>`,
   "/__card": `<body style="margin:0"><input aria-label="card" style="font-size:16px;height:50px;width:280px">`,
+  // Holding a message, the way the Messages page does it (-f only=hold): an iPhone sends no "contextmenu", so the page times the finger.
+  "/__hold": `<body style="margin:0;height:3000px;font:17px system-ui"><style>.b{position:absolute;left:20px;width:250px;padding:12px;border-radius:16px;background:#cde;color:#000}#ours{-webkit-user-select:none;-webkit-touch-callout:none}</style><div class="b" id="plain" style="top:120px">A plain message, held with nothing done about it.</div><div class="b" id="ours" style="top:320px"><p id="words" style="margin:0 0 24px">A message that can be held.</p><a id="link" href="/__blank">A link inside it</a></div><script>window.ev=[];const b=document.getElementById("ours");addEventListener("contextmenu",()=>ev.push("contextmenu"));addEventListener("click",e=>ev.push("click "+(e.target.id||e.target.tagName)));b.addEventListener("touchstart",e=>{const p=e.touches[0],x=p.clientX,y=p.clientY;let held=false;const t=setTimeout(()=>{held=true;ev.push("menu");const o=document.createElement("div");o.id="menu";o.style.cssText="position:fixed;inset:0;background:rgb(0 0 0/.5);color:#fff;padding:60px 20px";o.textContent="Reactions and menu";o.onclick=()=>{ev.push("closed");o.remove()};document.body.append(o)},450);const mv=e=>{if(held){e.cancelable&&e.preventDefault();return}const q=e.touches[0];if(Math.hypot(q.clientX-x,q.clientY-y)>10)stop()};const end=e=>{if(held&&e.cancelable)e.preventDefault();stop()};const stop=()=>{clearTimeout(t);removeEventListener("touchmove",mv);removeEventListener("touchend",end);removeEventListener("touchcancel",stop)};addEventListener("touchmove",mv,{passive:false});addEventListener("touchend",end,{passive:false});addEventListener("touchcancel",stop)});</script>`,
   "/__blank": `<body style="margin:0;height:100vh"><script>addEventListener("touchstart",e=>{window.touched=[e.touches[0].clientX,e.touches[0].clientY]})</script>`,
   // The check must call the first one covered and the other two clear. The third lifts its
   // own box the way a page can, to prove those numbers mean the same in real Safari.
@@ -75,20 +76,6 @@ export function hidden(l, keysTop = Infinity) {
 }
 
 export async function runChecks(p, only) {
-  if (only[0] === "press") {
-    await p.aim();
-    const out = [];
-    for (const [label, hold] of [["long press 1.2 s", 1.2], ["long press 2 s", 2], ["tap", 0.08]]) {
-      await p.open("/__bubble");
-      await p.tapAt(130, 222, hold);
-      await p.sleep(1500);
-      const h = await p.ask("window.heard");
-      p.say(`${label}: ${h.join(", ")} ${await p.shot(label)}`);
-      if (label === "tap") { await p.tapAt(130, 222); await p.sleep(1000); p.say(`a second tap on the message: ${(await p.ask("window.heard")).join(", ")}`); await p.tapAt(58, 164); await p.sleep(1000); p.say(`then a tap on the bar's button: ${(await p.ask("window.heard")).join(", ")}`); }
-      out.push({ check: label, way: p.way, status: h.includes("touchstart") ? "clear" : "could not check", notes: h, pictures: [] });
-    }
-    return out;
-  }
   const out = [];
   const row = (check, status, notes, pictures = []) => {
     // Safari's tabs are not what this run is about (keyboard.mjs says why): only a covered box is still an answer.
@@ -242,6 +229,35 @@ export async function runChecks(p, only) {
       if (!told()) throw new Error("Safari does not tell the page about a tap in a frame: keyboard-room.ts cannot see the card box");
     }
     row("frame", "clear", [], pics);
+  });
+
+  // Not a check of our site either: does a held message open our menu, and only our menu? Only when asked for.
+  if (only.includes("hold")) await one("hold", "/__hold", async () => {
+    const pics = [], wrong = [];
+    const now = () => p.ask(`({ ev: window.ev.splice(0), menu: !!document.getElementById("menu"), picked: String(getSelection()), at: location.pathname, y: Math.round(scrollY) })`);
+    const go = async (what, css, hold, ok) => {
+      const l = await look(p, { css });
+      await p.tapAt(l.x, l.y, hold);
+      await p.sleep(900);
+      const n = await now();
+      pics.push(await p.shot(`hold-${what}`));
+      p.say(`  hold, ${what}: ${JSON.stringify(n)} ${pics.at(-1)}`);
+      if (ok && !ok(n)) wrong.push(`${what}: ${JSON.stringify(n)}`);
+    };
+    await now();
+    await go("plain message", "#plain", 1.2);
+    const open = (n) => n.menu && !n.picked && n.at === "/__hold" && n.ev.join() === "menu";
+    await go("words", "#words", 1.2, open);
+    await go("tap closes it", "#menu", 0.08, (n) => !n.menu);
+    await go("link", "#link", 1.2, open);
+    await go("tap closes it again", "#menu", 0.08, (n) => !n.menu);
+    await go("short tap", "#words", 0.1, (n) => !n.menu);
+    const l = await look(p, { css: "#words" });
+    await p.swipe(l.x, l.y, l.y - 200);
+    const n = await now();
+    p.say(`  hold, a scroll that starts on it: ${JSON.stringify(n)}`);
+    if (n.menu || n.y < 50) wrong.push(`scroll: ${JSON.stringify(n)}`);
+    row("hold", wrong.length ? "covered" : "clear", wrong, pics);
   });
 
   for (const way of ["upright", "sideways"]) {
