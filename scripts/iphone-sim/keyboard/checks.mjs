@@ -246,6 +246,8 @@ export async function runChecks(p, only) {
     };
     await now();
     await go("plain message", "#plain", 1.2);
+    // The iPhone picked a word there: gone before ours, or it is read as ours.
+    await p.ask("getSelection().removeAllRanges()");
     const open = (n) => n.menu && !n.picked && n.at === "/__hold" && n.ev.join() === "menu";
     await go("words", "#words", 1.2, open);
     await go("tap closes it", "#menu", 0.08, (n) => !n.menu);
